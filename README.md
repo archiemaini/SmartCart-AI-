@@ -45,27 +45,6 @@ npm run dev:client
 # Storefront opens at http://localhost:5173
 ```
 
----
-
-## 📚 Complete Syllabus Coverage (Sessions 25–48)
-
-| Session | Syllabus Topic | Where & How It Is Implemented in Code |
-| :--- | :--- | :--- |
-| **25–26** | **Callbacks, Asynchronous JS, Promises & Error Handling** | Implemented in [`client/src/lib/api.js`](file:///c:/Users/Kunal/Downloads/smartcart%20fa2/smartcart/client/src/lib/api.js) via Promise-based request wrappers, `.catch()`, and server route try/catch blocks. |
-| **27–28** | **Async/Await, Fetch API, REST Consumption & JSON** | Frontend uses native `fetch()` with `async/await` and `res.json()` in [`client/src/lib/api.js`](file:///c:/Users/Kunal/Downloads/smartcart%20fa2/smartcart/client/src/lib/api.js) and [`client/src/pages/Home.jsx`](file:///c:/Users/Kunal/Downloads/smartcart%20fa2/smartcart/client/src/pages/Home.jsx). |
-| **29–30** | **Mini Project: LocalStorage & Form Handling** | Cart state persistence in `localStorage` in [`client/src/context/CartContext.jsx`](file:///c:/Users/Kunal/Downloads/smartcart%20fa2/smartcart/client/src/context/CartContext.jsx) and JWT token persistence in `tokenStore`. |
-| **31–32** | **Node.js, V8 Engine, Non-Blocking I/O & Global Objects** | Demonstrated in [`server/server.js`](file:///c:/Users/Kunal/Downloads/smartcart%20fa2/smartcart/server/server.js) using `process.env`, `process.uptime()`, and non-blocking asynchronous event loops. |
-| **33–35** | **Modules (ESM), File System (fs), Path Module & HTTP Lifecycle** | Native `import`/`export`, `path.join()`, and `fs.existsSync()`/`fs.mkdirSync()` used in [`server/middleware/upload.js`](file:///c:/Users/Kunal/Downloads/smartcart%20fa2/smartcart/server/middleware/upload.js) & request logger in [`server/server.js`](file:///c:/Users/Kunal/Downloads/smartcart%20fa2/smartcart/server/server.js). |
-| **36** | **NPM, package.json & Environment Variables** | Script definitions in [`server/package.json`](file:///c:/Users/Kunal/Downloads/smartcart%20fa2/smartcart/server/package.json), and environment secrets loaded using `dotenv`. |
-| **37–38** | **Express.js Server, Routing, Middleware & CRUD APIs** | Express server setup, `express.json()`, `express.urlencoded()`, and full CRUD routes (GET, POST, PUT, DELETE) in [`server/routes/products.js`](file:///c:/Users/Kunal/Downloads/smartcart%20fa2/smartcart/server/routes/products.js). |
-| **39** | **Validation, Error Middleware, JWT Auth & bcrypt** | Centralized error handler in [`server/middleware/errorHandler.js`](file:///c:/Users/Kunal/Downloads/smartcart%20fa2/smartcart/server/middleware/errorHandler.js), `bcrypt` password hashing pre-save hook in [`server/models/User.js`](file:///c:/Users/Kunal/Downloads/smartcart%20fa2/smartcart/server/models/User.js), and JWT verification in [`server/middleware/auth.js`](file:///c:/Users/Kunal/Downloads/smartcart%20fa2/smartcart/server/middleware/auth.js). |
-| **40** | **Multer File Uploads & API Testing** | Multer disk storage in [`server/middleware/upload.js`](file:///c:/Users/Kunal/Downloads/smartcart%20fa2/smartcart/server/middleware/upload.js), static uploads serving via `express.static('uploads')`, and upload UI in [`client/src/pages/AddProduct.jsx`](file:///c:/Users/Kunal/Downloads/smartcart%20fa2/smartcart/client/src/pages/AddProduct.jsx). |
-| **41** | **MongoDB, Mongoose Schemas, Validation & Populate** | Connected to MongoDB with Mongoose in [`server/config/db.js`](file:///c:/Users/Kunal/Downloads/smartcart%20fa2/smartcart/server/config/db.js). References and `.populate('user', 'name email').populate('items.product')` in [`server/routes/orders.js`](file:///c:/Users/Kunal/Downloads/smartcart%20fa2/smartcart/server/routes/orders.js). |
-| **42** | **React & Single Page Applications (SPA) with Vite** | Single-page client structure with React Router configured in [`client/src/App.jsx`](file:///c:/Users/Kunal/Downloads/smartcart%20fa2/smartcart/client/src/App.jsx) and fast Vite build in [`client/vite.config.js`](file:///c:/Users/Kunal/Downloads/smartcart%20fa2/smartcart/client/vite.config.js). |
-| **43–45** | **Components, Reusability & Props Communication** | Modular components (`Navbar`, `ProductCard`, `Footer`, `SyllabusModal`) passing data and callbacks (`onDelete`) via Props. |
-| **46–48** | **useState(), Multiple State Variables & Controlled Forms** | Controlled form inputs, event handling (`onChange`, `onSubmit`), and state hooks in [`client/src/pages/AddProduct.jsx`](file:///c:/Users/Kunal/Downloads/smartcart%20fa2/smartcart/client/src/pages/AddProduct.jsx), [`client/src/pages/Cart.jsx`](file:///c:/Users/Kunal/Downloads/smartcart%20fa2/smartcart/client/src/pages/Cart.jsx), and [`client/src/pages/Login.jsx`](file:///c:/Users/Kunal/Downloads/smartcart%20fa2/smartcart/client/src/pages/Login.jsx). |
-
----
 
 ## 📡 REST API Reference (For Postman Testing - Session 40)
 
