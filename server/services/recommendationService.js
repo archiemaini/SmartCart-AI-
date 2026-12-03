@@ -589,12 +589,42 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
   const orderedCategoryNames = Array.from(
     new Set([...allTargetCategories, ...Array.from(categoryBucketMap.keys())])
   );
-  const categoryGroups = orderedCategoryNames
+  const rawCategoryGroups = orderedCategoryNames
     .map((cat) => ({
       category: cat,
-      products: deduplicateProducts(categoryBucketMap.get(cat) || [], { maxPerCategoryVariant: 8 }).slice(0, 20),
+      products: deduplicateProducts(categoryBucketMap.get(cat) || [], { maxPerCategoryVariant: 8 }).slice(0, 16),
     }))
     .filter((cg) => cg.products.length > 0);
+
+  // Equalize product count across categories so no single category dominates
+  const multiItemGroups = rawCategoryGroups.filter((cg) => cg.products.length >= 4);
+  const activeGroups = multiItemGroups.length >= 2 ? multiItemGroups : rawCategoryGroups;
+  const equalCount =
+    activeGroups.length > 0
+      ? Math.min(12, Math.max(1, Math.min(...activeGroups.map((cg) => cg.products.length))))
+      : 0;
+
+  const categoryGroups = activeGroups.map((cg) => ({
+    category: cg.category,
+    products: cg.products.slice(0, equalCount),
+  }));
+
+  // Round-robin interleave topPicks across all equalized categories
+  const balancedTopPicks = [];
+  const seenTopIds = new Set();
+  for (let round = 0; round < equalCount && balancedTopPicks.length < 16; round++) {
+    for (const cg of categoryGroups) {
+      const prod = cg.products[round];
+      if (prod && !seenTopIds.has(String(prod._id))) {
+        seenTopIds.add(String(prod._id));
+        balancedTopPicks.push(prod);
+      }
+      if (balancedTopPicks.length >= 16) break;
+    }
+  }
+  if (balancedTopPicks.length > 0) {
+    topPicks = balancedTopPicks;
+  }
 
   const responsePayload = {
     hasCartItems,
