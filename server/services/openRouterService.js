@@ -76,6 +76,7 @@ const CATEGORY_IMAGE_MAP = [
   { match: /\b(speaker|soundbar|bluetooth speaker)\b/i, url: 'https://images.unsplash.com/photo-1608043152269-423dbba4e7e1?auto=format&fit=crop&w=800&q=80' },
   { match: /\b(chocolate|cocoa|candy|truffle)\b/i, url: 'https://images.unsplash.com/photo-1549007994-cb92caebd54b?auto=format&fit=crop&w=800&q=80' },
   { match: /\b(oil|olive oil|cooking oil|hair oil)\b/i, url: 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?auto=format&fit=crop&w=800&q=80' },
+  { match: /\b(glove|mitten|thermal)\b/i, url: 'https://images.unsplash.com/photo-1542840410-3092f99611a3?auto=format&fit=crop&w=800&q=80' },
   { match: /\b(book|novel|notebook)\b/i, url: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=800&q=80' },
 ];
 
@@ -96,7 +97,7 @@ export function getCuratedProductImage(title = '', category = '', tags = []) {
       return item.url;
     }
   }
-  return 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=800&q=80';
+  return 'https://images.unsplash.com/photo-1472851294608-062f824d29cc?auto=format&fit=crop&w=800&q=80';
 }
 
 /**
@@ -662,5 +663,52 @@ Each object in the array MUST have:
     return await runPromise;
   } finally {
     inFlightGenerations.delete(lockKey);
+  }
+}
+
+/**
+ * Background self-heal: find products in MongoDB with generic Unsplash fallbacks,
+ * watermarked stock domains, or broken/missing image URLs and refresh them with
+ * verified product photos.
+ */
+export async function repairGenericOrBrokenProductImages(batchLimit = 120) {
+  const badRegex = /images\.unsplash\.com|dreamstime\.com|shutterstock\.com|istockphoto\.com|alamy\.com|123rf\.com|depositphotos\.com|vecteezy\.com|lookaside\.|instagram\.com|facebook\.com|fbsbx\.com|wixstatic\.com|aplus-media|\/images\/s\/al-/i;
+  try {
+    const candidates = await Product.find({
+      $or: [
+        { image: { $exists: false } },
+        { image: '' },
+        { image: badRegex },
+      ],
+    })
+      .limit(batchLimit)
+      .select('_id title brand category image images')
+      .lean();
+
+    if (candidates.length === 0) return { checked: 0, repaired: 0 };
+
+    let repaired = 0;
+    for (const p of candidates) {
+      let liveUrls = await fetchRealOnlineProductImages(p.title, p.brand || '', p.category || '');
+      if (liveUrls.length === 0 && p.brand) {
+        liveUrls = await fetchRealOnlineProductImages(p.title, '', p.category || '');
+      }
+      if (liveUrls.length > 0) {
+        await Product.updateOne(
+          { _id: p._id },
+          { $set: { image: liveUrls[0], images: liveUrls.slice(0, 4) } }
+        );
+        repaired++;
+      }
+    }
+
+    if (repaired > 0) {
+      bumpCatalogVersion();
+      console.log(`[Image Self-Heal] Repaired ${repaired}/${candidates.length} product images in MongoDB.`);
+    }
+    return { checked: candidates.length, repaired };
+  } catch (err) {
+    console.warn(`[Image Self-Heal] Error: ${err.message}`);
+    return { checked: 0, repaired: 0 };
   }
 }
