@@ -492,8 +492,8 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
 
   const shortlisted = deduplicateProducts(
     scoredPool.map((s) => s.product),
-    { maxPerCategoryVariant: 2 }
-  ).slice(0, 45);
+    { maxPerCategoryVariant: 5 }
+  ).slice(0, 60);
 
   // 5. Final dynamic AI curation & grouping
   const aiRanked = await rankCandidatesWithAI(cartItems, shortlisted, aiPlan.complementaryGroups);
@@ -505,8 +505,8 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
   if (aiRanked && aiRanked.topPickIds.length > 0) {
     topPicks = deduplicateProducts(
       aiRanked.topPickIds.map((id) => byId.get(id)).filter(Boolean),
-      { maxPerCategoryVariant: 2 }
-    ).slice(0, 12);
+      { maxPerCategoryVariant: 4 }
+    ).slice(0, 16);
 
     complementaryGroups = aiRanked.groups
       .map((g, idx) => ({
@@ -515,12 +515,12 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
         subtitle: g.subtitle,
         products: deduplicateProducts(
           g.productIds.map((id) => byId.get(id)).filter(Boolean),
-          { maxPerCategoryVariant: 2 }
-        ).slice(0, 8),
+          { maxPerCategoryVariant: 4 }
+        ).slice(0, 12),
       }))
       .filter((g) => g.products.length > 0);
   } else {
-    topPicks = shortlisted.slice(0, 12);
+    topPicks = shortlisted.slice(0, 16);
     if (topPicks.length > 0) {
       complementaryGroups = [
         {
@@ -556,19 +556,19 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
 
   for (const cat of allTargetCategories) {
     let existingList = categoryBucketMap.get(cat) || [];
-    if (existingList.length < 4) {
+    if (existingList.length < 15) {
       const excludeIds = Array.from(cartIds).filter((id) => /^[0-9a-fA-F]{24}$/.test(id));
       let extra = await Product.find({
         category: cat,
         _id: { $nin: excludeIds },
       })
         .sort({ rating: -1, numReviews: -1 })
-        .limit(8)
+        .limit(20)
         .lean();
 
-      // If category still has < 4 products in MongoDB, call Rainforest API for category-related products
-      if (extra.length < 4 && process.env.RAINFOREST_API_KEY) {
-        const catRes = await searchAmazonAndPersist(`${cat.replace('&', 'and')} best sellers`, 8);
+      // If category still has < 10 products in MongoDB, call Rainforest API for up to 20 category-related products
+      if (extra.length < 10 && process.env.RAINFOREST_API_KEY) {
+        const catRes = await searchAmazonAndPersist(`${cat.replace('&', 'and')} best sellers`, 20);
         if (catRes?.products?.length > 0) {
           for (const cp of catRes.products) {
             if (!excludeIds.includes(String(cp._id))) {
@@ -592,7 +592,7 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
   const categoryGroups = orderedCategoryNames
     .map((cat) => ({
       category: cat,
-      products: deduplicateProducts(categoryBucketMap.get(cat) || [], { maxPerCategoryVariant: 3 }).slice(0, 8),
+      products: deduplicateProducts(categoryBucketMap.get(cat) || [], { maxPerCategoryVariant: 8 }).slice(0, 20),
     }))
     .filter((cg) => cg.products.length > 0);
 
