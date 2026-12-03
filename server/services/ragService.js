@@ -9,7 +9,8 @@
  */
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import Product from '../models/Product.js';
-import { callOpenRouter, generateProductsForQuery } from './openRouterService.js';
+import { searchAmazonAndPersist } from './amazonSearchService.js';
+import { strictTokenMatch, isValidShoppingQuery } from './catalogClassifier.js';
 
 // Vector dimension for dynamic subword semantic embeddings
 const EMBEDDING_DIM = 64;
@@ -137,6 +138,28 @@ export function extractPriceConstraint(queryText) {
   return null;
 }
 
+const CHAT_FILLER_WORDS = new Set([
+  'show', 'me', 'find', 'search', 'for', 'looking', 'want', 'need', 'buy', 'get',
+  'suggest', 'recommend', 'recommendations', 'best', 'good', 'top', 'cheap',
+  'affordable', 'budget', 'nice', 'some', 'any', 'please', 'can', 'you', 'give',
+  'under', 'below', 'less', 'than', 'above', 'over', 'around', 'within', 'rs',
+  'inr', 'rupees', 'price', 'do', 'have', 'carry', 'sell', 'is', 'are', 'there',
+  'a', 'an', 'the', 'of', 'in', 'with', 'to', 'on', 'i', 'im',
+]);
+
+export function extractProductSearchPhrase(query = '') {
+  const cleaned = String(query || '')
+    .toLowerCase()
+    .replace(/₹\s*\d+(?:,\d+)*(?:\.\d+)?/g, ' ')
+    .replace(/\b(?:under|below|less\s+than|above|over|around|within|rs\.?|inr)\s*\d+(?:,\d+)*k?\b/gi, ' ')
+    .replace(/[^\w\s-]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w && !CHAT_FILLER_WORDS.has(w) && !/^\d+k?$/.test(w))
+    .join(' ')
+    .trim();
+  return cleaned || String(query || '').trim();
+}
+
 /**
  * RAG Vector Retrieval: Retrieve top matching products from MongoDB
  * using vector embeddings + structured metadata constraints
@@ -183,8 +206,16 @@ export async function retrieveProductsRAG(queryText, limit = 4) {
     return [];
   }
 
+  // Filter candidates by strict token match first so partial overlap (e.g. "wireless" matching mouse for earbuds) is excluded
+  const searchPhrase = extractProductSearchPhrase(queryText);
+  const strictCandidates = candidates.filter((p) => strictTokenMatch(p, searchPhrase).matched);
+  const pool = strictCandidates;
+  if (pool.length === 0) {
+    return [];
+  }
+
   // Compute dynamic Cosine Similarity + whole-word metadata match score
-  const scored = candidates.map((p) => {
+  const scored = pool.map((p) => {
     const pVec =
       p.embedding && p.embedding.length === EMBEDDING_DIM
         ? p.embedding
@@ -289,63 +320,28 @@ export async function processChatQuery(userMessage, conversationHistory = []) {
     }
   }
 
-  // 2. Retrieve Top-K RAG Products using Dense Embeddings
-  let retrievedProducts = await retrieveProductsRAG(query, 3);
+  // 2. Extract clean product intent and retrieve strictly matching RAG products
+  const cleanPhrase = extractProductSearchPhrase(query);
   const maxPrice = extractPriceConstraint(query);
+  let retrievedProducts = await retrieveProductsRAG(cleanPhrase, 5);
 
-  // If 0 products retrieved from catalog and OpenRouter is enabled, dynamically generate matching items
-  if (retrievedProducts.length === 0 && process.env.OPENROUTER_API_KEY) {
+  // If fewer than 3 true matches in MongoDB, fetch real Amazon India products via Rainforest API
+  if (retrievedProducts.length < 3 && isValidShoppingQuery(cleanPhrase)) {
     try {
-      const generated = await generateProductsForQuery(query, 3);
-      if (generated && generated.length > 0) {
-        retrievedProducts = generated;
+      const amazonRes = await searchAmazonAndPersist(cleanPhrase, 5);
+      if (amazonRes?.products?.length > 0) {
+        const budgetFiltered = maxPrice
+          ? amazonRes.products.filter((p) => Number(p.price) <= maxPrice)
+          : amazonRes.products;
+        retrievedProducts = (budgetFiltered.length > 0 ? budgetFiltered : amazonRes.products).slice(0, 5);
       }
     } catch (gErr) {
-      console.warn(`[RAG] On-demand product generation warning: ${gErr.message}`);
+      console.warn(`[RAG] Rainforest product lookup warning: ${gErr.message}`);
     }
   }
 
-  // 3. Generate Response via OpenRouter LLM, Gemini, or Local Engine
+  // 3. Generate Response via Gemini (if configured) or Local RAG Engine (no OpenRouter dependency)
   let reply = '';
-  const openRouterKey = process.env.OPENROUTER_API_KEY;
-
-  if (openRouterKey) {
-    try {
-      const productContext = retrievedProducts.map((p, idx) => `
-Product ${idx + 1}:
-- Title: ${p.title}
-- Brand: ${p.brand}
-- Category: ${p.category}
-- Price: ₹${p.price.toLocaleString('en-IN')} (MRP: ₹${p.mrp.toLocaleString('en-IN')})
-- Rating: ${p.rating}/5 (${p.numReviews} reviews)
-- Stock: ${p.countInStock}
-- Description: ${p.description}
-- Key Specs: ${JSON.stringify(p.specifications || {})}
-      `).join('\n\n');
-
-      const prompt = `You are SmartCart's expert AI Shopping Consultant in India.
-User Query: "${query}"
-
-${retrievedProducts.length > 0 ? `Here are the matching products from our catalog:\n${productContext}` : 'No matching products currently in catalog.'}
-
-Instructions:
-1. Address the user's specific request warmly, concisely, and helpfully.
-2. If products are listed above, highlight key specifications and reasons to buy (processor, battery, camera, audio, or value in ₹) using clean bullet points.
-3. Inform the user that they can click "Add to Cart" or "Buy Now" on the product cards below to order immediately.
-4. Keep all prices in Indian Rupees (₹). Keep output concise (max 3 short paragraphs or bullets).`;
-
-      reply = await callOpenRouter({
-        messages: [
-          { role: 'system', content: 'You are SmartCart India expert AI Shopping Consultant. Keep answers crisp, accurate, helpful, and formatted with markdown.' },
-          { role: 'user', content: prompt }
-        ],
-        temperature: 0.6,
-        max_tokens: 650,
-      });
-    } catch (err) {
-      console.warn(`[RAG] OpenRouter generation failed: ${err.message}. Trying fallbacks...`);
-    }
-  }
 
   // Fallback to Gemini if OpenRouter didn't produce a reply
   const apiKey = process.env.GEMINI_API_KEY;
