@@ -28,6 +28,37 @@ const PRICE_PRESETS = [
   { label: 'Under ₹50,000', max: 50000 },
 ];
 
+const RECENT_SEARCH_KEY = 'smartcart_recent_search_items';
+
+function getBoundedSearchItems() {
+  try {
+    const raw = localStorage.getItem(RECENT_SEARCH_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.slice(0, 5) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveBoundedSearchItems(products = []) {
+  try {
+    const sample = products.slice(0, 2).map((p) => ({
+      _id: p._id,
+      title: p.title,
+      brand: p.brand,
+      category: p.category,
+      price: p.price,
+      image: p.image,
+    }));
+    const prev = getBoundedSearchItems();
+    const seen = new Set(sample.map((p) => String(p._id)));
+    const merged = [...sample, ...prev.filter((p) => !seen.has(String(p._id)))].slice(0, 5);
+    localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(merged));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export default function Home() {
   const [searchParams, setSearchParams] = useSearchParams();
   const search = searchParams.get('search') || '';
@@ -62,17 +93,19 @@ export default function Home() {
     }
   };
 
-  // Fetch recommendations strictly from items currently in the user's cart
+  // Fetch recommendations from cart items or a bounded portion of recent searches
   const fetchRecommendations = async () => {
     try {
       const recRes = isAuthenticated
         ? await api.getRecommendations()
-        : await api.getCartRecommendations(cartItems);
-      if (recRes?.hasCartItems && recRes?.topPicks?.length > 0) {
+        : await api.getCartRecommendations(cartItems, getBoundedSearchItems());
+      if ((recRes?.hasCartItems || recRes?.hasSearchSignals) && recRes?.topPicks?.length > 0) {
         setRecommendations(recRes.topPicks.slice(0, 4));
         setRecMeta({
-          type: 'cart',
-          label: `Curated exclusively from ${recRes.cartSummary?.length || 1} product(s) in your cart`,
+          type: recRes.signalSource || 'cart',
+          label: recRes.hasCartItems
+            ? `Curated exclusively from ${recRes.cartSummary?.length || 1} product(s) in your cart`
+            : 'Curated from a portion of your recent searched items',
         });
       } else {
         setRecommendations([]);
@@ -101,6 +134,12 @@ export default function Home() {
       setProducts(data.products || []);
       if (search.trim()) {
         fetchFilterMeta();
+        if (data.products?.length > 0) {
+          saveBoundedSearchItems(data.products);
+          if (cartItems.length === 0) {
+            fetchRecommendations();
+          }
+        }
       }
     } catch (err) {
       setError(err.message || 'Failed to load products');

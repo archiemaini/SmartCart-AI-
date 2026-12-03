@@ -35,7 +35,8 @@ router.post('/', optionalAuth, async (req, res, next) => {
   try {
     const userId = req.user?._id || null;
     const guestItems = !userId && Array.isArray(req.body?.items) ? req.body.items : null;
-    const recommendations = await getPersonalizedRecommendations(userId, guestItems);
+    const guestSearchItems = !userId && Array.isArray(req.body?.searchItems) ? req.body.searchItems : null;
+    const recommendations = await getPersonalizedRecommendations(userId, guestItems, guestSearchItems);
     res.json(recommendations);
   } catch (error) {
     next(error);

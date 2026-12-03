@@ -23,7 +23,33 @@ const cartAnalysisCache = new Map();
 const cartRecResultCache = new Map();
 const inFlightRecs = new Map();
 
-export async function recordUserSearch() {}
+export async function recordUserSearch(userId, query, matchedProducts = []) {
+  if (!userId || !query || !String(query).trim()) return;
+  const cleanQuery = String(query).trim().slice(0, 80);
+  const inferredCategory =
+    Array.isArray(matchedProducts) && matchedProducts[0]?.category
+      ? String(matchedProducts[0].category)
+      : '';
+
+  try {
+    const user = await User.findById(userId).select('activity.searches');
+    if (!user) return;
+    const existing = Array.isArray(user.activity?.searches) ? user.activity.searches : [];
+    const filtered = existing.filter(
+      (s) => String(s.query || '').toLowerCase() !== cleanQuery.toLowerCase()
+    );
+    const updated = [
+      { query: cleanQuery, category: inferredCategory, timestamp: new Date() },
+      ...filtered,
+    ].slice(0, 5); // Store only a bounded portion (max 5 recent searches)
+
+    user.activity = user.activity || {};
+    user.activity.searches = updated;
+    await user.save();
+  } catch (err) {
+    console.warn('[RecEngine] Failed to record bounded search:', err.message);
+  }
+}
 export async function recordProductView() {}
 export async function recordCategoryExplored() {}
 
@@ -205,33 +231,73 @@ CRITICAL RULES:
 }
 
 /**
- * Generate personalized recommendations strictly from items currently in the user's cart
+ * Generate personalized recommendations from items currently in the user's cart,
+ * or from a bounded portion of their recent searched items when the cart is empty.
  */
-export async function getPersonalizedRecommendations(userId, guestCartItems = null) {
+export async function getPersonalizedRecommendations(userId, guestCartItems = null, guestSearchItems = null) {
   let rawCart = [];
+  let recentSearches = [];
 
   if (userId) {
     const user = await User.findById(userId).populate('cart.product').lean();
     rawCart = Array.isArray(user?.cart) ? user.cart : [];
+    recentSearches = Array.isArray(user?.activity?.searches) ? user.activity.searches.slice(0, 4) : [];
   } else if (Array.isArray(guestCartItems) && guestCartItems.length > 0) {
     rawCart = guestCartItems;
   }
 
+  let searchSeedItems = [];
   if (rawCart.length === 0) {
+    if (userId && recentSearches.length > 0) {
+      // Take only a small portion (up to 2 products per recent search, max 6 total)
+      const picked = [];
+      const seenIds = new Set();
+      for (const s of recentSearches) {
+        const q = String(s.query || '').trim();
+        if (!q) continue;
+        const esc = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const matches = await Product.find({
+          $or: [{ title: new RegExp(esc, 'i') }, { tags: new RegExp(esc, 'i') }],
+        })
+          .limit(2)
+          .lean();
+        for (const m of matches) {
+          const id = String(m._id);
+          if (!seenIds.has(id)) {
+            seenIds.add(id);
+            picked.push(m);
+          }
+          if (picked.length >= 6) break;
+        }
+        if (picked.length >= 6) break;
+      }
+      searchSeedItems = picked;
+    } else if (!userId && Array.isArray(guestSearchItems) && guestSearchItems.length > 0) {
+      searchSeedItems = guestSearchItems.slice(0, 5);
+    }
+  }
+
+  const hasCartItems = rawCart.length > 0;
+  const hasSearchSignals = !hasCartItems && searchSeedItems.length > 0;
+  const activeSeeds = hasCartItems ? rawCart : searchSeedItems;
+
+  if (activeSeeds.length === 0) {
     return {
       hasCartItems: false,
+      hasSearchSignals: false,
+      signalSource: 'none',
       cartItemCount: 0,
       cartSummary: [],
       cartCategories: [],
       topPicks: [],
       complementaryGroups: [],
       message: userId
-        ? 'Your cart is empty. Add products to your cart to receive personalized recommendations.'
-        : 'Add products to your cart to receive personalized recommendations.',
+        ? 'Your cart is empty. Search for products or add items to your cart to receive personalized recommendations.'
+        : 'Search for products or add items to your cart to receive personalized recommendations.',
     };
   }
 
-  const cartItems = rawCart
+  const cartItems = activeSeeds
     .filter((entry) => entry && (entry.title || entry.product?.title))
     .map((entry) => {
       const prod = entry.product && typeof entry.product === 'object' ? entry.product : {};
@@ -256,16 +322,19 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
   if (cartItems.length === 0) {
     return {
       hasCartItems: false,
+      hasSearchSignals: false,
+      signalSource: 'none',
       cartItemCount: 0,
       cartSummary: [],
       cartCategories: [],
       topPicks: [],
       complementaryGroups: [],
-      message: 'Your cart is empty. Add products to your cart to receive personalized recommendations.',
+      message: 'Search for products or add items to your cart to receive personalized recommendations.',
     };
   }
 
-  const cartCacheKey = `${cartItems.map((i) => i._id || i.title).sort().join('|')}|v${getCatalogVersion()}`;
+  const signalSource = hasCartItems ? 'cart' : 'search';
+  const cartCacheKey = `${signalSource}:${cartItems.map((i) => i._id || i.title).sort().join('|')}|v${getCatalogVersion()}`;
   const cachedResult = cartRecResultCache.get(cartCacheKey);
   if (cachedResult && cachedResult.expiresAt > Date.now()) {
     return {
@@ -424,8 +493,10 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
   }
 
   const responsePayload = {
-    hasCartItems: true,
-    cartItemCount: cartItems.reduce((sum, i) => sum + (i.qty || 1), 0),
+    hasCartItems,
+    hasSearchSignals,
+    signalSource,
+    cartItemCount: hasCartItems ? cartItems.reduce((sum, i) => sum + (i.qty || 1), 0) : 0,
     cartSummary: cartItems.map((i) => ({
       _id: i._id,
       title: i.title,

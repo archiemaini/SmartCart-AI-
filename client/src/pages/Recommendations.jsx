@@ -21,6 +21,16 @@ import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import ProductCard from '../components/ProductCard';
 
+function getBoundedSearchItems() {
+  try {
+    const raw = localStorage.getItem('smartcart_recent_search_items');
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.slice(0, 5) : [];
+  } catch {
+    return [];
+  }
+}
+
 export default function Recommendations() {
   const { isAuthenticated, user, loading: authLoading } = useAuth();
   const { items: cartItems, syncVersion, isSyncing } = useCart();
@@ -36,7 +46,7 @@ export default function Recommendations() {
       setError(null);
       const res = isAuthenticated
         ? await api.getRecommendations()
-        : await api.getCartRecommendations(cartItems);
+        : await api.getCartRecommendations(cartItems, getBoundedSearchItems());
       if (reqId === requestSeqRef.current) {
         setData(res);
       }
@@ -61,11 +71,13 @@ export default function Recommendations() {
   const firstName = user?.name ? user.name.split(' ')[0] : 'Shopper';
   const {
     hasCartItems = false,
+    hasSearchSignals = false,
     cartCategories = [],
     cartSummary = [],
     topPicks = [],
     complementaryGroups = [],
   } = data || {};
+  const hasAnySignal = hasCartItems || hasSearchSignals;
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 space-y-10">
@@ -79,13 +91,19 @@ export default function Recommendations() {
             Personalized For You, {firstName}
           </h1>
           <p className="mt-2 text-xs sm:text-sm text-emerald-100/90 leading-relaxed">
-            Curated exclusively from the products in your cart to discover what matches your interests.
+            {hasCartItems
+              ? 'Curated exclusively from the products in your cart to discover what matches your interests.'
+              : hasSearchSignals
+                ? 'Curated from a portion of your recent searches so you always have relevant picks ready.'
+                : 'Curated from your cart items and a portion of your recent searches to discover what matches your interests.'}
           </p>
 
-          {/* Active Cart Signals Summary */}
-          {hasCartItems && cartCategories.length > 0 && (
+          {/* Active Cart / Search Signals Summary */}
+          {hasAnySignal && cartCategories.length > 0 && (
             <div className="mt-5 flex flex-wrap items-center gap-2 pt-4 border-t border-emerald-800/80 text-xs">
-              <span className="text-emerald-200 font-medium">Active Cart Interests:</span>
+              <span className="text-emerald-200 font-medium">
+                {hasCartItems ? 'Active Cart Interests:' : 'Recent Search Interests:'}
+              </span>
               {cartCategories.map((cat) => (
                 <span
                   key={cat}
@@ -95,7 +113,7 @@ export default function Recommendations() {
                 </span>
               ))}
               <span className="ml-auto text-emerald-200/90 text-[11px] font-medium">
-                {cartSummary.length} {cartSummary.length === 1 ? 'product' : 'products'} in cart
+                {cartSummary.length} {hasCartItems ? (cartSummary.length === 1 ? 'product in cart' : 'products in cart') : 'recent search picks'}
               </span>
             </div>
           )}
@@ -124,8 +142,8 @@ export default function Recommendations() {
         </div>
       )}
 
-      {/* Empty Cart State (or Unauthenticated State) */}
-      {!loading && !authLoading && !isSyncing && !error && !hasCartItems && (
+      {/* Empty State (no cart items and no recent searches yet) */}
+      {!loading && !authLoading && !isSyncing && !error && !hasAnySignal && (
         <section className="rounded-3xl border border-neutral-200 bg-white p-8 sm:p-12 text-center shadow-xs max-w-2xl mx-auto">
           <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-200/80">
             <ShoppingCart size={26} />
@@ -159,8 +177,8 @@ export default function Recommendations() {
         </section>
       )}
 
-      {/* Rail 1: Top Picks Exclusively From Cart */}
-      {!loading && !authLoading && !isSyncing && !error && hasCartItems && topPicks.length > 0 && (
+      {/* Rail 1: Top Picks */}
+      {!loading && !authLoading && !isSyncing && !error && hasAnySignal && topPicks.length > 0 && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
@@ -168,9 +186,13 @@ export default function Recommendations() {
                 <ShoppingBag size={18} />
               </div>
               <div>
-                <h2 className="text-lg font-bold text-neutral-900">Top Recommended Picks For Your Cart</h2>
+                <h2 className="text-lg font-bold text-neutral-900">
+                  {hasCartItems ? 'Top Recommended Picks For Your Cart' : 'Recommended From Your Recent Searches'}
+                </h2>
                 <p className="text-xs text-neutral-500">
-                  {topPicks.length} context-matched products complementing items currently in your cart
+                  {hasCartItems
+                    ? `${topPicks.length} context-matched products complementing items currently in your cart`
+                    : `${topPicks.length} tailored products inspired by a portion of your recent searches`}
                 </p>
               </div>
             </div>
@@ -190,12 +212,12 @@ export default function Recommendations() {
         </section>
       )}
 
-      {/* Complementary Interest Groups Derived Strictly From Cart Items */}
+      {/* Complementary Interest Groups */}
       {!loading &&
         !authLoading &&
         !isSyncing &&
         !error &&
-        hasCartItems &&
+        hasAnySignal &&
         complementaryGroups.map((group) => (
           <section key={group.id} className="space-y-4 pt-6 border-t border-neutral-200">
             <div className="flex items-center gap-2.5">
@@ -206,7 +228,7 @@ export default function Recommendations() {
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-lg font-bold text-neutral-900">{group.title}</h2>
                   <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
-                    Cart Match
+                    {hasCartItems ? 'Cart Match' : 'Search Match'}
                   </span>
                 </div>
                 <p className="text-xs text-neutral-500">{group.subtitle}</p>
@@ -221,8 +243,8 @@ export default function Recommendations() {
           </section>
         ))}
 
-      {/* Cart Items Driving Recommendations Snapshot */}
-      {!loading && !authLoading && !isSyncing && !error && hasCartItems && topPicks.length === 0 && (
+      {/* Empty Results Fallback */}
+      {!loading && !authLoading && !isSyncing && !error && hasAnySignal && topPicks.length === 0 && (
         <section className="rounded-2xl border border-neutral-200 bg-white p-8 text-center">
           <p className="text-sm font-semibold text-neutral-800">
             No additional complementary items found right now for your current cart.

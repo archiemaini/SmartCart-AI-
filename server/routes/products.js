@@ -12,6 +12,7 @@ import { syncRealProductsIntoDB } from '../services/productIngestionService.js';
 import { generateEmbedding, cosineSimilarity, bumpCatalogVersion } from '../services/ragService.js';
 import { generateProductsForQuery, judgeSearchCandidates } from '../services/openRouterService.js';
 import { searchAmazonAndPersist } from '../services/amazonSearchService.js';
+import { recordUserSearch } from '../services/recommendationService.js';
 import {
   extractQueryTokens,
   strictTokenMatch,
@@ -219,6 +220,10 @@ router.get('/', optionalAuth, async (req, res, next) => {
     if (limitNum) {
       const start = (pageNum - 1) * limitNum;
       paginatedProducts = products.slice(start, start + limitNum);
+    }
+
+    if (search.trim() && req.user?._id && products.length > 0) {
+      recordUserSearch(req.user._id, search.trim(), products.slice(0, 2)).catch(() => {});
     }
 
     res.json({
