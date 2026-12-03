@@ -157,7 +157,7 @@ router.get('/', optionalAuth, async (req, res, next) => {
             process.env.OPENROUTER_API_KEY
           ) {
             try {
-              const generated = await generateProductsForQuery(qClean, 5, {
+              const generated = await generateProductsForQuery(qClean, 10, {
                 contextHint: judgment.expansionHint || '',
                 skipTokenCheck: Boolean(judgment.expansionHint),
               });

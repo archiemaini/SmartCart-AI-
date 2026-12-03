@@ -113,6 +113,15 @@ const BLOCKED_IMAGE_HOSTS = [
   'bigbasket.com',
   'grofers.com',
   'ozbargain.com',
+  'dreamstime.com',
+  'shutterstock.com',
+  'istockphoto.com',
+  'alamy.com',
+  '123rf.com',
+  'depositphotos.com',
+  'vecteezy.com',
+  'wikimedia.org',
+  'wikipedia.org',
   'aplus-media',
   '/images/s/al-',
   '_cr0,0,3000',
@@ -217,8 +226,9 @@ export async function fetchRealOnlineProductImages(title = '', brand = '', categ
       for (const tok of queryTokens) {
         if (haystack.includes(tok)) tokenHits++;
       }
-      // Reject candidates whose Bing title is completely unrelated to the product
-      if (imgTitle && queryTokens.length >= 2 && tokenHits === 0) continue;
+      // Reject candidates whose Bing title is unrelated to the product
+      const minRequiredHits = queryTokens.length >= 3 ? 2 : 1;
+      if (imgTitle && queryTokens.length >= 1 && tokenHits < minRequiredHits) continue;
 
       seenUrls.add(imgUrl);
       const isPreferredCdn = PREFERRED_IMAGE_HOSTS.some((h) => lower.includes(h)) ? 1.5 : 0;
