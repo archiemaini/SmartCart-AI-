@@ -1,9 +1,10 @@
 /**
  * =====================================================================
  * Real-Time Amazon India Search & Dynamic Catalog Expansion Service
- * - Fetches top 10 best matching Amazon India products via SearchAPI.io
+ * - Uses Rainforest API (amazon_domain=amazon.in) to fetch top 10
+ *   authentic Amazon India listings with real INR prices & images
  * - Persists/upserts results into MongoDB so every search dynamically
- *   expands the SmartCart catalog with authentic INR prices & images
+ *   expands the SmartCart catalog
  * =====================================================================
  */
 import Product from '../models/Product.js';
@@ -30,18 +31,46 @@ function parsePriceNumber(val, fallback = 0) {
   return fallback;
 }
 
+function normalizeRainforestResults(searchResults = []) {
+  return searchResults
+    .filter((item) => item && item.title && item.image && String(item.image).startsWith('https://'))
+    .map((item) => {
+      const price = parsePriceNumber(
+        item.price?.value ?? item.price?.raw ?? item.prices?.[0]?.value ?? item.prices?.[0]?.raw,
+        0
+      );
+      const rrpItem = Array.isArray(item.prices) ? item.prices.find((p) => p.is_rrp) : null;
+      const mrp = parsePriceNumber(
+        rrpItem?.value ?? item.price?.list_price ?? rrpItem?.raw,
+        0
+      );
+      return {
+        title: String(item.title).trim(),
+        asin: item.asin || '',
+        image: String(item.image).trim(),
+        price,
+        mrp,
+        rating: Number(item.rating) > 0 ? Math.min(5, Number(item.rating)) : 4.3,
+        numReviews: Number(item.ratings_total) > 0 ? Math.round(Number(item.ratings_total)) : 42,
+        isSponsored: Boolean(item.sponsored),
+        deliveryNote: item.delivery?.tagline || '',
+      };
+    })
+    .filter((item) => item.price > 0);
+}
+
 /**
- * Search Amazon India via SearchAPI.io, persist up to `limit` (10) products
- * into MongoDB, and return the persisted Product documents.
+ * Search Amazon India via Rainforest API, persist up to `limit` (10)
+ * products into MongoDB, and return the persisted Product documents.
  */
 export async function searchAmazonAndPersist(rawQuery, limit = 10) {
-  const apiKey = (process.env.SEARCHAPI_KEY || process.env.SERPAPI_KEY || '').trim();
+  const rainforestKey = (process.env.RAINFOREST_API_KEY || '').trim();
   const cleanQuery = String(rawQuery || '')
     .replace(/[.,;!?]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
-  if (!apiKey || !cleanQuery || !isValidShoppingQuery(cleanQuery)) {
+  if (!rainforestKey || !cleanQuery || !isValidShoppingQuery(cleanQuery)) {
     return null;
   }
 
@@ -57,35 +86,31 @@ export async function searchAmazonAndPersist(rawQuery, limit = 10) {
 
   const runPromise = (async () => {
     try {
-      const url = `https://www.searchapi.io/api/v1/search?engine=amazon_search&amazon_domain=amazon.in&q=${encodeURIComponent(
-        cleanQuery
-      )}&api_key=${encodeURIComponent(apiKey)}`;
+      const url = `https://api.rainforestapi.com/request?api_key=${encodeURIComponent(
+        rainforestKey
+      )}&type=search&amazon_domain=amazon.in&search_term=${encodeURIComponent(cleanQuery)}`;
 
       const res = await fetch(url);
       if (!res.ok) {
         const errText = await res.text().catch(() => '');
-        console.warn(`[AmazonSearch] HTTP ${res.status}: ${errText.slice(0, 150)}`);
+        console.warn(`[Rainforest] HTTP ${res.status}: ${errText.slice(0, 150)}`);
         return null;
       }
 
       const data = await res.json();
-      const organic = Array.isArray(data?.organic_results) ? data.organic_results : [];
-      if (organic.length === 0) {
+      if (data?.request_info?.success === false) {
+        console.warn(`[Rainforest] API Error:`, data.request_info?.message || 'Unknown error');
+        return null;
+      }
+
+      const normalized = normalizeRainforestResults(data?.search_results || []);
+      if (normalized.length === 0) {
         return { products: [], newlyAddedCount: 0 };
       }
 
-      // Prefer non-sponsored results first, then sponsored if needed to reach `limit`
-      const validRaw = organic.filter(
-        (item) =>
-          item &&
-          item.title &&
-          item.thumbnail &&
-          String(item.thumbnail).startsWith('https://') &&
-          parsePriceNumber(item.extracted_price ?? item.price, 0) > 0
-      );
-
-      const nonSponsored = validRaw.filter((i) => !i.is_sponsored);
-      const sponsored = validRaw.filter((i) => i.is_sponsored);
+      // Prefer organic non-sponsored listings first, then sponsored if needed to reach 10
+      const nonSponsored = normalized.filter((i) => !i.isSponsored);
+      const sponsored = normalized.filter((i) => i.isSponsored);
       const ordered = [...nonSponsored, ...sponsored].slice(0, limit);
 
       const persistedProducts = [];
@@ -93,20 +118,14 @@ export async function searchAmazonAndPersist(rawQuery, limit = 10) {
       const seenTitles = new Set();
 
       for (const item of ordered) {
-        const title = String(item.title).trim();
-        const normKey = title.toLowerCase();
+        const normKey = item.title.toLowerCase();
         if (seenTitles.has(normKey)) continue;
         seenTitles.add(normKey);
 
-        const price = parsePriceNumber(item.extracted_price ?? item.price, 999);
-        const parsedMrp = parsePriceNumber(item.extracted_original_price ?? item.original_price, 0);
-        const mrp = parsedMrp > price ? parsedMrp : Math.round(price * 1.25);
-        const brand = inferBrandFromTitle(title);
-        const image = String(item.thumbnail).trim();
-        const rating = Number(item.rating) > 0 ? Math.min(5, Number(item.rating)) : 4.3;
-        const numReviews = Number(item.reviews) > 0 ? Math.round(Number(item.reviews)) : 42;
-        const deliveryNote = item.fulfillment?.standard_delivery?.text || '';
-        const description = [title, deliveryNote].filter(Boolean).join(' — ');
+        const price = item.price;
+        const mrp = item.mrp > price ? item.mrp : Math.round(price * 1.25);
+        const brand = inferBrandFromTitle(item.title);
+        const description = [item.title, item.deliveryNote].filter(Boolean).join(' — ');
         const tags = Array.from(
           new Set([
             cleanQuery.toLowerCase(),
@@ -117,36 +136,37 @@ export async function searchAmazonAndPersist(rawQuery, limit = 10) {
           ])
         ).slice(0, 6);
 
-        const classified = classifyProduct({ title, brand, category: '', tags, description });
+        const classified = classifyProduct({ title: item.title, brand, category: '', tags, description });
         const category = classified.category;
 
         const existing = await Product.findOne({
-          title: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+          title: new RegExp(`^${item.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
         });
 
         if (existing) {
-          // Keep existing product fresh with Amazon image/price
-          existing.image = image;
-          existing.images = [image];
+          existing.image = item.image;
+          existing.images = [item.image];
           existing.price = price;
           existing.mrp = mrp;
-          existing.rating = rating;
-          existing.numReviews = numReviews;
+          existing.rating = item.rating;
+          existing.numReviews = item.numReviews;
           await existing.save();
           persistedProducts.push(existing.toObject());
         } else {
-          const embedding = await generateEmbedding(`${title} ${brand} ${category} ${description} ${tags.join(' ')}`);
+          const embedding = await generateEmbedding(
+            `${item.title} ${brand} ${category} ${description} ${tags.join(' ')}`
+          );
           const created = await Product.create({
-            title,
+            title: item.title,
             brand,
             category,
             price,
             mrp,
             description,
-            image,
-            images: [image],
-            rating,
-            numReviews,
+            image: item.image,
+            images: [item.image],
+            rating: item.rating,
+            numReviews: item.numReviews,
             countInStock: 20,
             tags,
             specifications: item.asin ? { ASIN: item.asin, Source: 'Amazon.in' } : { Source: 'Amazon.in' },
@@ -160,15 +180,15 @@ export async function searchAmazonAndPersist(rawQuery, limit = 10) {
       if (newlyAddedCount > 0) {
         bumpCatalogVersion();
         console.log(
-          `[AmazonSearch] Query "${cleanQuery}" -> returned ${persistedProducts.length} Amazon results (+${newlyAddedCount} added to MongoDB)`
+          `[Rainforest] Query "${cleanQuery}" -> returned ${persistedProducts.length} Amazon results (+${newlyAddedCount} added to MongoDB)`
         );
       }
 
       const result = { products: persistedProducts, newlyAddedCount };
-      amazonSearchCache.set(cacheKey, { value: result, expiresAt: Date.now() + 10 * 60 * 1000 });
+      amazonSearchCache.set(cacheKey, { value: result, expiresAt: Date.now() + 15 * 60 * 1000 });
       return result;
     } catch (err) {
-      console.warn(`[AmazonSearch] Failed for "${cleanQuery}":`, err.message);
+      console.warn(`[Rainforest] Failed for "${cleanQuery}":`, err.message);
       return null;
     }
   })();
