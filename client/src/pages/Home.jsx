@@ -99,6 +99,9 @@ export default function Home() {
 
       const data = await api.getProducts(params);
       setProducts(data.products || []);
+      if (search.trim()) {
+        fetchFilterMeta();
+      }
     } catch (err) {
       setError(err.message || 'Failed to load products');
     } finally {

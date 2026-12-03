@@ -69,7 +69,14 @@ const CATEGORY_IMAGE_MAP = [
   { match: /skincare|serum|cream|cosmetics|beauty/i, url: 'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?auto=format&fit=crop&w=800&q=80' },
   { match: /chair|table|desk|furniture|decor/i, url: 'https://images.unsplash.com/photo-1580481077195-c9f225bf0267?auto=format&fit=crop&w=800&q=80' },
   { match: /kitchen|blender|cookware|pan|knife/i, url: 'https://images.unsplash.com/photo-1556911220-e15b29be8c8f?auto=format&fit=crop&w=800&q=80' },
-  { match: /book|novel|notebook/i, url: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=800&q=80' },
+  { match: /\b(vest|waistcoat|nehru jacket)\b/i, url: 'https://images.unsplash.com/photo-1507679799987-c73779587ccf?auto=format&fit=crop&w=800&q=80' },
+  { match: /\b(underwear|brief|boxer|trunks|innerwear|lingerie|panty)\b/i, url: 'https://images.unsplash.com/photo-1489987707025-afc232f7ea0f?auto=format&fit=crop&w=800&q=80' },
+  { match: /\b(sunglass|eyewear|goggle|aviator|wayfarer)\b/i, url: 'https://images.unsplash.com/photo-1511499767150-a48a237f0083?auto=format&fit=crop&w=800&q=80' },
+  { match: /\b(bottle|flask|thermos|tumbler)\b/i, url: 'https://images.unsplash.com/photo-1602143407151-7111542de6e8?auto=format&fit=crop&w=800&q=80' },
+  { match: /\b(speaker|soundbar|bluetooth speaker)\b/i, url: 'https://images.unsplash.com/photo-1608043152269-423dbba4e7e1?auto=format&fit=crop&w=800&q=80' },
+  { match: /\b(chocolate|cocoa|candy|truffle)\b/i, url: 'https://images.unsplash.com/photo-1549007994-cb92caebd54b?auto=format&fit=crop&w=800&q=80' },
+  { match: /\b(oil|olive oil|cooking oil|hair oil)\b/i, url: 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?auto=format&fit=crop&w=800&q=80' },
+  { match: /\b(book|novel|notebook)\b/i, url: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=800&q=80' },
 ];
 
 let tshirtIndex = 0;
@@ -89,7 +96,7 @@ export function getCuratedProductImage(title = '', category = '', tags = []) {
       return item.url;
     }
   }
-  return 'https://images.unsplash.com/photo-1526170375885-4d8ecf77b99f?auto=format&fit=crop&w=800&q=80';
+  return 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=800&q=80';
 }
 
 /**
@@ -106,12 +113,20 @@ const BLOCKED_IMAGE_HOSTS = [
   'bigbasket.com',
   'grofers.com',
   'ozbargain.com',
+  'aplus-media',
+  '/images/s/al-',
+  '_cr0,0,3000',
   '1x1',
   'pixel',
   'favicon',
 ];
 
-const PREFERRED_IMAGE_HOSTS = ['m.media-amazon.com', 'images-na.ssl-images-amazon.com', 'rukminim', 'images.unsplash.com'];
+const PREFERRED_IMAGE_HOSTS = [
+  'm.media-amazon.com/images/i/',
+  'images-na.ssl-images-amazon.com/images/i/',
+  'rukminim',
+  'images.unsplash.com',
+];
 
 export async function isImageUrlReachable(imgUrl, timeoutMs = 3000) {
   if (!imgUrl || typeof imgUrl !== 'string' || !imgUrl.startsWith('https://')) return false;
@@ -153,7 +168,21 @@ export async function isImageUrlReachable(imgUrl, timeoutMs = 3000) {
 }
 
 export async function fetchRealOnlineProductImages(title = '', brand = '', category = '') {
-  const searchQuery = `${brand} ${title} product amazon`.replace(/\s+/g, ' ').trim();
+  const cleanTitle = String(title || '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[^\w\s-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(' ')
+    .slice(0, 7)
+    .join(' ');
+  const cleanBrand = brand && brand.toLowerCase() !== 'generic' && brand.toLowerCase() !== 'smartcart select' ? brand : '';
+  const searchQuery = `${cleanBrand} ${cleanTitle}`.replace(/\s+/g, ' ').trim();
+  const queryTokens = `${cleanBrand} ${cleanTitle}`
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((w) => w.length >= 3);
+
   try {
     const url = `https://www.bing.com/images/search?q=${encodeURIComponent(searchQuery)}&FORM=HDRSC2`;
     const res = await fetch(url, {
@@ -164,32 +193,43 @@ export async function fetchRealOnlineProductImages(title = '', brand = '', categ
       },
     });
     const html = await res.text();
-    const regex = /murl&quot;:&quot;(https:[^&]+)&quot;/g;
+    const metaRegex = /m="(\{[^"]+murl[^"]+?\})"/g;
     let match;
-    const rawCandidates = [];
-    while ((match = regex.exec(html)) !== null) {
-      const imgUrl = decodeURIComponent(match[1]);
+    const scoredCandidates = [];
+    const seenUrls = new Set();
+    let rank = 0;
+
+    while ((match = metaRegex.exec(html)) !== null) {
+      let obj;
+      try {
+        obj = JSON.parse(match[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+      } catch {
+        continue;
+      }
+      const imgUrl = String(obj?.murl || '').trim();
+      if (!imgUrl.startsWith('https://') || seenUrls.has(imgUrl)) continue;
       const lower = imgUrl.toLowerCase();
       if (BLOCKED_IMAGE_HOSTS.some((h) => lower.includes(h))) continue;
-      if (
-        imgUrl.match(/\.(jpg|jpeg|png|webp)($|\?)/i) ||
-        imgUrl.includes('amazon') ||
-        imgUrl.includes('flixcart') ||
-        imgUrl.includes('media')
-      ) {
-        if (!rawCandidates.includes(imgUrl)) {
-          rawCandidates.push(imgUrl);
-        }
+
+      const imgTitle = String(obj?.t || '').toLowerCase();
+      const haystack = `${imgTitle} ${lower}`;
+      let tokenHits = 0;
+      for (const tok of queryTokens) {
+        if (haystack.includes(tok)) tokenHits++;
       }
-      if (rawCandidates.length >= 12) break;
+      // Reject candidates whose Bing title is completely unrelated to the product
+      if (imgTitle && queryTokens.length >= 2 && tokenHits === 0) continue;
+
+      seenUrls.add(imgUrl);
+      const isPreferredCdn = PREFERRED_IMAGE_HOSTS.some((h) => lower.includes(h)) ? 1.5 : 0;
+      const score = tokenHits * 3 + isPreferredCdn - rank * 0.25;
+      scoredCandidates.push({ imgUrl, score });
+      rank++;
+      if (scoredCandidates.length >= 14) break;
     }
 
-    // Prioritize reliable CDN hosts first
-    rawCandidates.sort((a, b) => {
-      const aPref = PREFERRED_IMAGE_HOSTS.some((h) => a.toLowerCase().includes(h)) ? 0 : 1;
-      const bPref = PREFERRED_IMAGE_HOSTS.some((h) => b.toLowerCase().includes(h)) ? 0 : 1;
-      return aPref - bPref;
-    });
+    scoredCandidates.sort((a, b) => b.score - a.score);
+    const rawCandidates = scoredCandidates.map((c) => c.imgUrl);
 
     const verified = [];
     const checks = await Promise.all(
@@ -570,17 +610,9 @@ Each object in the array MUST have:
           continue;
         }
 
-        const isClothingOrShirt = /\b(shirt|t-?shirt|tee|polo|apparel|clothing|hoodie|jacket|dress|top|henley)\b/i.test(`${title} ${category} ${cleanQuery}`);
-        let image = '';
-        let images = [];
-        if (isClothingOrShirt) {
-          image = getCuratedProductImage(title, category, tags);
-          images = [image];
-        } else {
-          const realImages = await fetchRealOnlineProductImages(title, brand, category);
-          image = realImages.length > 0 ? realImages[0] : getCuratedProductImage(title, category, tags);
-          images = realImages.length > 0 ? realImages.slice(0, 4) : [image];
-        }
+        const realImages = await fetchRealOnlineProductImages(title, brand, category);
+        const image = realImages.length > 0 ? realImages[0] : getCuratedProductImage(title, category, tags);
+        const images = realImages.length > 0 ? realImages.slice(0, 4) : [image];
 
         const embedding = await generateEmbedding(`${title} ${brand} ${category} ${description} ${tags.join(' ')}`);
 

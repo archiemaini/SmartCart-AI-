@@ -11,6 +11,7 @@ import { upload } from '../middleware/upload.js';
 import { syncRealProductsIntoDB } from '../services/productIngestionService.js';
 import { generateEmbedding, cosineSimilarity, bumpCatalogVersion } from '../services/ragService.js';
 import { generateProductsForQuery, judgeSearchCandidates } from '../services/openRouterService.js';
+import { searchAmazonAndPersist } from '../services/amazonSearchService.js';
 import {
   extractQueryTokens,
   strictTokenMatch,
@@ -64,13 +65,46 @@ router.get('/', optionalAuth, async (req, res, next) => {
 
     // Dynamic Context-Aware Semantic Search (zero hardcoded keyword rules)
     if (search.trim()) {
-      const qClean = search.trim();
+      const qClean = search
+        .trim()
+        .replace(/[.,;!?]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
 
       if (!isValidShoppingQuery(qClean)) {
         products = [];
         total = 0;
       } else {
-        const tokens = extractQueryTokens(qClean);
+        // Primary: Live Amazon India Top-10 Search + Dynamic MongoDB Catalog Expansion
+        const amazonResult = await searchAmazonAndPersist(qClean, 10);
+        if (amazonResult && Array.isArray(amazonResult.products) && amazonResult.products.length > 0) {
+          let filteredAmazon = amazonResult.products;
+          if (filter.category) {
+            const allowedCats = filter.category.$in || [filter.category];
+            const catFiltered = filteredAmazon.filter((p) => allowedCats.includes(p.category));
+            if (catFiltered.length > 0) filteredAmazon = catFiltered;
+          }
+          if (filter.price?.$gte !== undefined) {
+            filteredAmazon = filteredAmazon.filter((p) => p.price >= filter.price.$gte);
+          }
+          if (filter.price?.$lte !== undefined) {
+            filteredAmazon = filteredAmazon.filter((p) => p.price <= filter.price.$lte);
+          }
+          products = filteredAmazon.slice(0, 10);
+          if (sort === 'price-asc') {
+            products.sort((a, b) => a.price - b.price);
+          } else if (sort === 'price-desc') {
+            products.sort((a, b) => b.price - a.price);
+          } else if (sort === 'rating') {
+            products.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+          } else if (sort === 'newest') {
+            products.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+          } else if (sort === 'oldest') {
+            products.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+          }
+          total = products.length;
+        } else {
+          const tokens = extractQueryTokens(qClean);
         const compactQuery = qClean.toLowerCase().replace(/\s+/g, '');
         const queryEmbedding = await generateEmbedding(qClean);
 
@@ -118,7 +152,7 @@ router.get('/', optionalAuth, async (req, res, next) => {
           // Step 3: Expand catalog dynamically via OpenRouter if valid query has < 4 true matches
           if (
             matched.length < 4 &&
-            (judgment.shouldExpandCatalog || matched.length < 2) &&
+            (judgment.shouldExpandCatalog || matched.length < 4) &&
             !category.trim() &&
             process.env.OPENROUTER_API_KEY
           ) {
@@ -162,6 +196,7 @@ router.get('/', optionalAuth, async (req, res, next) => {
         }
 
         total = products.length;
+        }
       }
     } else {
       // Standard browsing / category filter
