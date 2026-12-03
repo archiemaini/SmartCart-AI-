@@ -1,25 +1,20 @@
 /**
  * =====================================================================
- * Personalized Product Recommendations API (Feature 4)
- * Returns tailored product recommendations based on search history,
- * viewed products, order history, and explored categories
+ * Cart-Only Personalized Product Recommendations API (Feature 4)
+ * Returns tailored product recommendations strictly derived from the
+ * authenticated user's current shopping cart.
  * =====================================================================
  */
 import express from 'express';
-import { optionalAuth, protect } from '../middleware/auth.js';
-import {
-  getPersonalizedRecommendations,
-  recordUserSearch,
-  recordProductView,
-  recordCategoryExplored,
-} from '../services/recommendationService.js';
+import { optionalAuth } from '../middleware/auth.js';
+import { getPersonalizedRecommendations } from '../services/recommendationService.js';
 
 const router = express.Router();
 
 /**
  * @route   GET /api/recommendations
- * @desc    Get personalized product recommendations for the user
- * @access  Public (Tailored if authenticated, trending if guest)
+ * @desc    Get cart-only personalized product recommendations for the user
+ * @access  Public (Tailored strictly from authenticated user's cart; empty state if guest/empty cart)
  */
 router.get('/', optionalAuth, async (req, res, next) => {
   try {
@@ -32,24 +27,16 @@ router.get('/', optionalAuth, async (req, res, next) => {
 });
 
 /**
- * @route   POST /api/recommendations/track
- * @desc    Explicitly record client-side user activity for personalization
- * @access  Private
+ * @route   POST /api/recommendations
+ * @desc    Cart-only recommendations supporting authenticated user's DB cart or guest browser cart
+ * @access  Public (Authenticated requests strictly use req.user.cart from MongoDB)
  */
-router.post('/track', protect, async (req, res, next) => {
+router.post('/', optionalAuth, async (req, res, next) => {
   try {
-    const { action, query, productId, category } = req.body;
-    const userId = req.user._id;
-
-    if (action === 'search' && query) {
-      await recordUserSearch(userId, query, category);
-    } else if (action === 'view' && productId) {
-      await recordProductView(userId, productId);
-    } else if (action === 'category' && category) {
-      await recordCategoryExplored(userId, category);
-    }
-
-    res.json({ status: 'ok', tracked: action });
+    const userId = req.user?._id || null;
+    const guestItems = !userId && Array.isArray(req.body?.items) ? req.body.items : null;
+    const recommendations = await getPersonalizedRecommendations(userId, guestItems);
+    res.json(recommendations);
   } catch (error) {
     next(error);
   }

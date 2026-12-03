@@ -1,331 +1,452 @@
 /**
  * =====================================================================
- * Personalized Product Recommendation Engine (Feature 4)
- * Analyzes:
- * 1. Previous Search History
- * 2. Previously Viewed Products
- * 3. Previous Order History
- * 4. Frequently Explored Categories
- * Computes category affinities, price preferences, and collaborative signals
+ * Dynamic Cart-Only Personalized Recommendation Engine (Feature 4)
+ * - Uses EXCLUSIVELY the products currently in the user's cart
+ * - ZERO hardcoded product profiles or keyword dictionaries
+ * - Uses OpenRouter LLM semantic understanding + catalog vector retrieval
+ *   with in-memory caching for responsiveness
+ * - Does NOT read search history, browsing history, or order history
  * =====================================================================
  */
 import User from '../models/User.js';
-import Order from '../models/Order.js';
 import Product from '../models/Product.js';
+import { generateEmbedding, cosineSimilarity, getCatalogVersion } from './ragService.js';
+import { callOpenRouter, parseJSONFromLLM, generateProductsForQuery } from './openRouterService.js';
+import {
+  classifyProduct,
+  strictTokenMatch,
+  deduplicateProducts,
+  extractQueryTokens,
+} from './catalogClassifier.js';
+
+const cartAnalysisCache = new Map();
+const cartRecResultCache = new Map();
+const inFlightRecs = new Map();
+
+export async function recordUserSearch() {}
+export async function recordProductView() {}
+export async function recordCategoryExplored() {}
 
 /**
- * Track user search query
+ * Use OpenRouter AI to dynamically infer complementary product intents,
+ * compatible categories, and context exclusions purely from the cart items.
  */
-export async function recordUserSearch(userId, query, category = '') {
-  if (!userId || !query) return;
-  try {
-    await User.findByIdAndUpdate(userId, {
-      $push: {
-        'activity.searches': {
-          $each: [{ query: query.trim(), category: category.trim(), timestamp: new Date() }],
-          $slice: -30, // Keep last 30 searches
-        },
-      },
-    });
-  } catch (err) {
-    console.warn(`[RecEngine] Error recording search: ${err.message}`);
+async function analyzeCartWithAI(cartItems, storeCategories) {
+  const key = cartItems
+    .map((i) => `${i.title.toLowerCase()}|${i.resolvedCategory}`)
+    .sort()
+    .join(';;');
+
+  const cached = cartAnalysisCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
   }
+
+  if (!process.env.OPENROUTER_API_KEY) {
+    return {
+      complementaryQueries: [],
+      compatibleCategories: Array.from(new Set(cartItems.map((i) => i.resolvedCategory))),
+      disallowedKeywords: [],
+    };
+  }
+
+  try {
+    const cartBrief = cartItems.map((i) => ({
+      title: i.title,
+      category: i.resolvedCategory,
+      brand: i.brand,
+      price: i.price,
+    }));
+
+    const prompt = `You are SmartCart's AI Personalization Engine.
+Analyze ONLY the products currently inside this shopper's cart:
+${JSON.stringify(cartBrief)}
+
+Store categories available: ${JSON.stringify(storeCategories)}
+
+Generate a strictly JSON plan (no markdown) to recommend genuinely complementary and related products:
+{
+  "complementaryGroups": [
+    {
+      "groupTitle": "short natural heading for this group",
+      "sourceProductTitle": "exact cart item title this complements",
+      "searchQuery": "2-4 word retail product query to find matching/complementary accessories or pairings",
+      "expansionHint": "1 concise sentence specifying what exact product type to generate and what unrelated items to avoid"
+    }
+  ],
+  "compatibleCategories": ["list of relevant categories from Store Categories"],
+  "disallowedKeywords": ["words/product types that MUST NEVER be recommended for this cart, e.g. vitamins/groceries/baseball caps if unrelated"]
 }
 
-/**
- * Track user product view
- */
-export async function recordProductView(userId, productId) {
-  if (!userId || !productId) return;
-  try {
-    const product = await Product.findById(productId);
-    if (!product) return;
+Rules:
+- Generate 3 to 5 distinct complementary searchQueries tailored directly to the cart items (for example: for laptop -> laptop backpack, wireless keyboard, usb-c hub, laptop cooling pad; for skincare face wash/soap -> moisturizer, sunscreen, facial cleanser; for orthopedic knee cap -> ankle support, wrist brace, hot/cold pack, NEVER baseball caps; for mixed carts -> cover each distinct cart interest).
+- Never suggest products unrelated to the cart (never cookies/groceries/vitamins for tech or fashion carts).`;
 
-    await User.findByIdAndUpdate(userId, {
-      $push: {
-        'activity.viewedProducts': {
-          $each: [{ product: product._id, category: product.category, timestamp: new Date() }],
-          $slice: -40, // Keep last 40 viewed products
-        },
-      },
+    const raw = await callOpenRouter({
+      messages: [
+        { role: 'system', content: 'Return valid RFC-8259 JSON only.' },
+        { role: 'user', content: prompt },
+      ],
+      temperature: 0.2,
+      max_tokens: 1800,
+      response_format: { type: 'json_object' },
     });
 
-    // Update explored category count
-    await recordCategoryExplored(userId, product.category);
-  } catch (err) {
-    console.warn(`[RecEngine] Error recording view: ${err.message}`);
-  }
-}
+    const parsed = parseJSONFromLLM(raw);
+    const value = {
+      complementaryGroups: Array.isArray(parsed?.complementaryGroups) ? parsed.complementaryGroups.slice(0, 6) : [],
+      compatibleCategories: Array.isArray(parsed?.compatibleCategories)
+        ? parsed.compatibleCategories.filter((c) => storeCategories.includes(c))
+        : Array.from(new Set(cartItems.map((i) => i.resolvedCategory))),
+      disallowedKeywords: Array.isArray(parsed?.disallowedKeywords)
+        ? parsed.disallowedKeywords.map((w) => String(w).toLowerCase().trim()).filter(Boolean)
+        : [],
+    };
 
-/**
- * Record exploration of a category
- */
-export async function recordCategoryExplored(userId, category) {
-  if (!userId || !category) return;
-  try {
-    const user = await User.findById(userId);
-    if (!user) return;
-
-    const existingCatIndex = user.activity?.exploredCategories?.findIndex(
-      (c) => c.category?.toLowerCase() === category.toLowerCase()
-    );
-
-    if (existingCatIndex >= 0) {
-      user.activity.exploredCategories[existingCatIndex].count += 1;
-      user.activity.exploredCategories[existingCatIndex].lastExplored = new Date();
-    } else {
-      if (!user.activity) user.activity = { searches: [], viewedProducts: [], exploredCategories: [] };
-      if (!user.activity.exploredCategories) user.activity.exploredCategories = [];
-      user.activity.exploredCategories.push({
-        category,
-        count: 1,
-        lastExplored: new Date(),
-      });
+    if (value.compatibleCategories.length === 0) {
+      value.compatibleCategories = Array.from(new Set(cartItems.map((i) => i.resolvedCategory)));
     }
 
-    await user.save();
+    cartAnalysisCache.set(key, { value, expiresAt: Date.now() + 10 * 60 * 1000 });
+    return value;
   } catch (err) {
-    console.warn(`[RecEngine] Error recording category: ${err.message}`);
+    console.warn(`[RecEngine] AI Cart Analysis fallback: ${err.message}`);
+    return {
+      complementaryGroups: [],
+      compatibleCategories: Array.from(new Set(cartItems.map((i) => i.resolvedCategory))),
+      disallowedKeywords: ['prenatal', 'vitamin', 'cookie', 'mozzarella', 'dog food'],
+    };
   }
 }
 
 /**
- * Recommendation Algorithm: Generate personalized recommendations for a user
- * Incorporates:
- * 1. Items currently in Cart (High-Intent Signal)
- * 2. Search History Keywords & Queries
- * 3. Viewed Products
- * 4. Past Purchased Orders
- * 5. Explored Categories
+ * Use OpenRouter AI to curate & rank the best complementary items from the filtered candidate pool
  */
-export async function getPersonalizedRecommendations(userId) {
-  let user = null;
-  let userOrders = [];
+async function rankCandidatesWithAI(cartItems, candidates, groupSpecs) {
+  if (!process.env.OPENROUTER_API_KEY || candidates.length === 0) return null;
+
+  try {
+    const cartSummary = cartItems.map((i) => ({ title: i.title.slice(0, 80), category: i.resolvedCategory, brand: i.brand }));
+    const candidateList = candidates.slice(0, 30);
+    const candSummary = candidateList.map((p, idx) => ({
+      idx: idx + 1,
+      title: String(p.title || '').slice(0, 80),
+      category: p.category,
+      brand: p.brand,
+      price: p.price,
+    }));
+
+    const prompt = `Select and rank the most genuinely relevant complementary recommendations for this shopping cart.
+Cart Items: ${JSON.stringify(cartSummary)}
+Target Complementary Themes: ${JSON.stringify(groupSpecs.map((g) => g.groupTitle))}
+
+Candidate Products in Catalog:
+${JSON.stringify(candSummary)}
+
+Return valid RFC-8259 JSON ONLY:
+{
+  "topPickIndices": [1, 2],
+  "groups": [
+    {
+      "title": "Group heading",
+      "subtitle": "Short reason connecting to cart item(s)",
+      "productIndices": [1, 3]
+    }
+  ]
+}
+
+CRITICAL RULES:
+- Use candidate "idx" integers. Include ONLY products that genuinely complement or match the cart items.
+- Strictly exclude unrelated products (no groceries, cookies, vitamins/supplements, medical thermometers, or hardware unless directly matching the cart; no baseball caps for orthopedic knee caps; no formal dress shoes for running sneakers).
+- Keep variety high (do not fill topPickIndices with 6 of the same item type).`;
+
+    const raw = await callOpenRouter({
+      messages: [
+        { role: 'system', content: 'Return valid RFC-8259 JSON only.' },
+        { role: 'user', content: prompt },
+      ],
+      temperature: 0.1,
+      max_tokens: 2000,
+      response_format: { type: 'json_object' },
+    });
+
+    const parsed = parseJSONFromLLM(raw);
+    const resolveIndices = (indices) => {
+      if (!Array.isArray(indices)) return [];
+      const out = [];
+      const seen = new Set();
+      for (const rawIdx of indices) {
+        const i = Number(rawIdx) - 1;
+        if (Number.isInteger(i) && i >= 0 && i < candidateList.length) {
+          const id = String(candidateList[i]._id);
+          if (!seen.has(id)) {
+            seen.add(id);
+            out.push(id);
+          }
+        }
+      }
+      return out;
+    };
+
+    return {
+      topPickIds: resolveIndices(parsed?.topPickIndices),
+      groups: Array.isArray(parsed?.groups)
+        ? parsed.groups.map((g) => ({
+            title: String(g.title || 'Recommended For Your Cart'),
+            subtitle: String(g.subtitle || 'Complements items currently in your cart'),
+            productIds: resolveIndices(g.productIndices),
+          }))
+        : [],
+    };
+  } catch (err) {
+    console.warn(`[RecEngine] AI Ranking fallback: ${err.message}`);
+    return null;
+  }
+}
+
+/**
+ * Generate personalized recommendations strictly from items currently in the user's cart
+ */
+export async function getPersonalizedRecommendations(userId, guestCartItems = null) {
+  let rawCart = [];
 
   if (userId) {
-    user = await User.findById(userId).populate('activity.viewedProducts.product');
-    userOrders = await Order.find({ user: userId });
+    const user = await User.findById(userId).populate('cart.product').lean();
+    rawCart = Array.isArray(user?.cart) ? user.cart : [];
+  } else if (Array.isArray(guestCartItems) && guestCartItems.length > 0) {
+    rawCart = guestCartItems;
   }
 
-  // 1. Gather all purchased product IDs and category affinities
-  const purchasedProductIds = new Set();
-  const cartProductIds = new Set();
-  const categoryScores = {};
-  const pricePoints = [];
-  const cartCategories = [];
-
-  // Order history signals (Weight = 5 per item)
-  for (const order of userOrders) {
-    for (const item of order.items || []) {
-      if (item.product) purchasedProductIds.add(String(item.product));
-      pricePoints.push(item.price);
-    }
+  if (rawCart.length === 0) {
+    return {
+      hasCartItems: false,
+      cartItemCount: 0,
+      cartSummary: [],
+      cartCategories: [],
+      topPicks: [],
+      complementaryGroups: [],
+      message: userId
+        ? 'Your cart is empty. Add products to your cart to receive personalized recommendations.'
+        : 'Add products to your cart to receive personalized recommendations.',
+    };
   }
 
-  // Find categories from purchased orders
-  const orderedProducts = await Product.find({ _id: { $in: Array.from(purchasedProductIds) } });
-  for (const p of orderedProducts) {
-    categoryScores[p.category] = (categoryScores[p.category] || 0) + 5;
-  }
-
-  // 1b. Cart items signals (High-Intent Signal: Weight = 12 per item)
-  if (user?.cart && user.cart.length > 0) {
-    for (const item of user.cart) {
-      if (item.product) cartProductIds.add(String(item.product));
-      if (item.price) pricePoints.push(item.price);
-      if (item.category && item.category !== 'General') {
-        categoryScores[item.category] = (categoryScores[item.category] || 0) + 12;
-        cartCategories.push(item.category);
-      }
-    }
-  }
-
-  // 1c. Search history signals & keyword extraction (Weight = 8 per search)
-  const recentSearches = (user?.activity?.searches || []).slice(-10).reverse();
-  for (const s of recentSearches) {
-    if (s.category) {
-      categoryScores[s.category] = (categoryScores[s.category] || 0) + 6;
-    }
-    if (s.query) {
-      const q = s.query.toLowerCase().trim();
-      // Match common shopping keywords to product categories
-      if (/(laptop|macbook|notebook|dell|asus|hp|thinkpad|computer|pc|desktop)/i.test(q)) {
-        categoryScores['Computers & Accessories'] = (categoryScores['Computers & Accessories'] || 0) + 8;
-      } else if (/(phone|mobile|iphone|samsung|oneplus|pixel|smartphone|tablet|ipad)/i.test(q)) {
-        categoryScores['Smartphones & Tablets'] = (categoryScores['Smartphones & Tablets'] || 0) + 8;
-      } else if (/(headphone|earphone|airpods|earbuds|audio|speaker|watch|smartwatch|band)/i.test(q)) {
-        categoryScores['Audio & Wearables'] = (categoryScores['Audio & Wearables'] || 0) + 8;
-      } else if (/(gaming|game|controller|ps5|xbox|keyboard|mouse|headset|gpu)/i.test(q)) {
-        categoryScores['Gaming & Accessories'] = (categoryScores['Gaming & Accessories'] || 0) + 8;
-      } else if (/(kitchen|cooker|kettle|fryer|blender|home|vacuum|cleaner|purifier)/i.test(q)) {
-        categoryScores['Home & Kitchen'] = (categoryScores['Home & Kitchen'] || 0) + 8;
-      } else if (/(shirt|dress|jeans|shoes|jacket|fashion|apparel|hoodie|clothing)/i.test(q)) {
-        categoryScores['Fashion & Apparel'] = (categoryScores['Fashion & Apparel'] || 0) + 8;
-      } else if (/(shampoo|serum|cream|skincare|perfume|health|grooming|care)/i.test(q)) {
-        categoryScores['Health & Personal Care'] = (categoryScores['Health & Personal Care'] || 0) + 8;
-      } else {
-        categoryScores['Electronics'] = (categoryScores['Electronics'] || 0) + 4;
-      }
-    }
-  }
-
-  // Viewed products signals (Weight = 3 per view)
-  if (user?.activity?.viewedProducts) {
-    for (const vp of user.activity.viewedProducts) {
-      if (vp.category) {
-        categoryScores[vp.category] = (categoryScores[vp.category] || 0) + 3;
-      }
-      if (vp.product?.price) {
-        pricePoints.push(vp.product.price);
-      }
-    }
-  }
-
-  // Explored categories signals (Weight = 1 per exploration)
-  if (user?.activity?.exploredCategories) {
-    for (const ec of user.activity.exploredCategories) {
-      categoryScores[ec.category] = (categoryScores[ec.category] || 0) + (ec.count || 1);
-    }
-  }
-
-  // Sort categories by highest affinity
-  const sortedCategories = Object.entries(categoryScores)
-    .sort((a, b) => b[1] - a[1])
-    .map(([cat]) => cat);
-
-  const topCategory = sortedCategories[0] || 'Electronics';
-  const secondaryCategory = sortedCategories[1] || 'Computers & Accessories';
-
-  // Compute average price preference
-  let avgPrice = 25000;
-  if (pricePoints.length > 0) {
-    avgPrice = Math.round(pricePoints.reduce((a, b) => a + b, 0) / pricePoints.length);
-  }
-
-  // Excluded IDs (do not recommend items already purchased or already sitting in cart)
-  const excludedIds = Array.from(new Set([...purchasedProductIds, ...cartProductIds]));
-
-  // 2. Fetch Targeted Recommendations
-  // Rail 1: Top Picks For You (matching top affinity categories)
-  const topPicksFilter = {
-    _id: { $nin: excludedIds },
-  };
-  if (sortedCategories.length > 0) {
-    topPicksFilter.category = { $in: sortedCategories.slice(0, 3) };
-  }
-
-  const topPicks = await Product.find(topPicksFilter)
-    .sort({ rating: -1, numReviews: -1 })
-    .limit(6);
-
-  // Rail 2: Because You Explored [Top Category]
-  const categoryRecommendations = await Product.find({
-    category: topCategory,
-    _id: { $nin: [...excludedIds, ...topPicks.map((p) => p._id)] },
-  })
-    .sort({ rating: -1 })
-    .limit(4);
-
-  // Rail 3: Dedicated Recommendations Based On Cart Items
-  let cartRecommendations = null;
-  if (user?.cart && user.cart.length > 0) {
-    const latestCartItem = user.cart[user.cart.length - 1];
-    let cartTargetCategory = latestCartItem.category && latestCartItem.category !== 'General'
-      ? latestCartItem.category
-      : (cartCategories[0] || topCategory);
-
-    const relatedCartProducts = await Product.find({
-      category: cartTargetCategory,
-      _id: { $nin: [...excludedIds, ...topPicks.map((p) => p._id), ...categoryRecommendations.map((p) => p._id)] },
-    })
-      .sort({ rating: -1, numReviews: -1 })
-      .limit(4);
-
-    if (relatedCartProducts.length > 0) {
-      cartRecommendations = {
-        sourceTitle: latestCartItem.title,
-        category: cartTargetCategory,
-        products: relatedCartProducts,
+  const cartItems = rawCart
+    .filter((entry) => entry && (entry.title || entry.product?.title))
+    .map((entry) => {
+      const prod = entry.product && typeof entry.product === 'object' ? entry.product : {};
+      const merged = {
+        _id: String(prod._id || entry.product || entry._id || ''),
+        title: prod.title || entry.title || '',
+        brand: prod.brand || entry.brand || 'Generic',
+        category: prod.category || entry.category || '',
+        description: prod.description || entry.description || '',
+        tags: Array.isArray(prod.tags) ? prod.tags : [],
+        price: Number(prod.price ?? entry.price ?? 0),
+        image: prod.image || entry.image || '',
+        qty: entry.qty || 1,
+        embedding: prod.embedding || null,
       };
-    }
+      return {
+        ...merged,
+        resolvedCategory: classifyProduct(merged).category,
+      };
+    });
+
+  if (cartItems.length === 0) {
+    return {
+      hasCartItems: false,
+      cartItemCount: 0,
+      cartSummary: [],
+      cartCategories: [],
+      topPicks: [],
+      complementaryGroups: [],
+      message: 'Your cart is empty. Add products to your cart to receive personalized recommendations.',
+    };
   }
 
-  // Rail 4: Dedicated Recommendations Based On Search History
-  let searchRecommendations = null;
-  if (recentSearches.length > 0) {
-    const lastSearch = recentSearches[0];
-    const searchWords = lastSearch.query
-      .toLowerCase()
-      .split(/\s+/)
-      .filter((w) => w.length >= 2);
+  const cartCacheKey = `${cartItems.map((i) => i._id || i.title).sort().join('|')}|v${getCatalogVersion()}`;
+  const cachedResult = cartRecResultCache.get(cartCacheKey);
+  if (cachedResult && cachedResult.expiresAt > Date.now()) {
+    return {
+      ...cachedResult.value,
+      cartItemCount: cartItems.reduce((sum, i) => sum + (i.qty || 1), 0),
+    };
+  }
 
-    if (searchWords.length > 0) {
-      const termRegexes = searchWords.map((w) => new RegExp(w, 'i'));
-      const matchingSearchProducts = await Product.find({
-        $or: [
-          { title: { $in: termRegexes } },
-          { tags: { $in: termRegexes } },
-          { category: { $in: termRegexes } },
-        ],
-        _id: {
-          $nin: [
-            ...excludedIds,
-            ...topPicks.map((p) => p._id),
-            ...categoryRecommendations.map((p) => p._id),
-            ...(cartRecommendations?.products?.map((p) => p._id) || []),
-          ],
-        },
-      })
-        .sort({ rating: -1, numReviews: -1 })
-        .limit(4);
+  if (inFlightRecs.has(cartCacheKey)) {
+    const sharedResult = await inFlightRecs.get(cartCacheKey);
+    return {
+      ...sharedResult,
+      cartItemCount: cartItems.reduce((sum, i) => sum + (i.qty || 1), 0),
+    };
+  }
 
-      if (matchingSearchProducts.length > 0) {
-        searchRecommendations = {
-          query: lastSearch.query,
-          products: matchingSearchProducts,
-        };
+  const computePromise = (async () => {
+
+  const cartIds = new Set(cartItems.map((i) => i._id).filter(Boolean));
+  const cartTitleStems = new Set(
+    cartItems.map((i) => i.title.toLowerCase().replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim())
+  );
+  const cartCategories = Array.from(new Set(cartItems.map((i) => i.resolvedCategory)));
+  const storeCategories = (await Product.distinct('category')).filter(
+    (c) => !/toys/i.test(c)
+  );
+
+  // 1. Dynamic AI analysis of cart items (zero hardcoded rules!)
+  const aiPlan = await analyzeCartWithAI(cartItems, storeCategories);
+
+  const filterOutCartAndDisallowed = (list) =>
+    list.filter((p) => {
+      const pid = String(p._id || '');
+      const pNormTitle = (p.title || '').toLowerCase().replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (cartIds.has(pid) || cartTitleStems.has(pNormTitle)) return false;
+
+      const tLower = (p.title || '').toLowerCase();
+      for (const bad of aiPlan.disallowedKeywords) {
+        if (bad.length >= 3 && tLower.includes(bad)) {
+          return false;
+        }
       }
+      return true;
+    });
+
+  // 2. Gather existing catalog candidates
+  let allProducts = await Product.find({
+    category: { $in: Array.from(new Set([...cartCategories, ...aiPlan.compatibleCategories])) },
+  })
+    .select('+embedding')
+    .lean();
+
+  let availableCatalog = filterOutCartAndDisallowed(allProducts);
+
+  // 3. Enrich up to 2 sparse complementary intents via OpenRouter when DB lacks enough variety
+  if (process.env.OPENROUTER_API_KEY && aiPlan.complementaryGroups.length > 0) {
+    const sparse = [];
+    for (const g of aiPlan.complementaryGroups) {
+      if (!g.searchQuery) continue;
+      const matches = availableCatalog.filter((p) => strictTokenMatch(p, g.searchQuery).matched);
+      if (matches.length < 2) {
+        sparse.push(g);
+      }
+      if (sparse.length >= 2) break;
+    }
+
+    if (sparse.length > 0) {
+      await Promise.allSettled(
+        sparse.map((g) =>
+          generateProductsForQuery(g.searchQuery, 3, {
+            contextHint: g.expansionHint || '',
+            skipTokenCheck: Boolean(g.expansionHint),
+          })
+        )
+      );
+      allProducts = await Product.find({
+        category: { $in: Array.from(new Set([...cartCategories, ...aiPlan.compatibleCategories])) },
+      })
+        .select('+embedding')
+        .lean();
+      availableCatalog = filterOutCartAndDisallowed(allProducts);
     }
   }
 
-  // Rail 5: Trending & Top-Rated Overall
-  const trending = await Product.find({
-    _id: {
-      $nin: [
-        ...topPicks.map((p) => p._id),
-        ...categoryRecommendations.map((p) => p._id),
-        ...(cartRecommendations?.products?.map((p) => p._id) || []),
-        ...(searchRecommendations?.products?.map((p) => p._id) || []),
-      ],
-    },
-  })
-    .sort({ numReviews: -1, rating: -1 })
-    .limit(4);
+  // 4. Score & shortlist up to 45 diverse candidates for final AI ranking
+  const cartVectors = await Promise.all(
+    cartItems.map((i) =>
+      i.embedding?.length === 64
+        ? i.embedding
+        : generateEmbedding(`${i.title} ${i.brand} ${i.resolvedCategory} ${i.description}`)
+    )
+  );
 
-  // User preference metadata
-  const userPreferences = {
-    topCategories: sortedCategories.slice(0, 4),
-    favoriteCategory: topCategory,
-    estimatedBudgetPreference: avgPrice,
-    cartItemCount: user?.cart?.length || 0,
-    recentlyViewed: (user?.activity?.viewedProducts || [])
-      .slice(-6)
-      .reverse()
-      .map((vp) => vp.product)
-      .filter(Boolean),
-    recentSearches: recentSearches.slice(0, 5),
-  };
+  const compTokens = aiPlan.complementaryGroups.flatMap((g) => extractQueryTokens(g.searchQuery || ''));
+  const scoredPool = availableCatalog
+    .map((cand) => {
+      let score = (cand.rating || 4.0) * 0.5;
+      const candMeta = `${cand.title} ${cand.brand || ''} ${(cand.tags || []).join(' ')}`.toLowerCase();
 
-  return {
+      for (const tok of compTokens) {
+        const reg = new RegExp(`\\b${tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(s|es)?\\b`, 'i');
+        if (reg.test(cand.title || '')) score += 4;
+        else if (reg.test(candMeta)) score += 1.5;
+      }
+
+      if (cand.embedding?.length === 64) {
+        const maxSim = Math.max(...cartVectors.map((cv) => cosineSimilarity(cand.embedding, cv)));
+        score += maxSim * 3;
+      }
+
+      return { product: cand, score };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  const shortlisted = deduplicateProducts(
+    scoredPool.map((s) => s.product),
+    { maxPerCategoryVariant: 2 }
+  ).slice(0, 45);
+
+  // 5. Final dynamic AI curation & grouping
+  const aiRanked = await rankCandidatesWithAI(cartItems, shortlisted, aiPlan.complementaryGroups);
+  const byId = new Map(shortlisted.map((p) => [String(p._id), p]));
+
+  let topPicks = [];
+  let complementaryGroups = [];
+
+  if (aiRanked && aiRanked.topPickIds.length > 0) {
+    topPicks = deduplicateProducts(
+      aiRanked.topPickIds.map((id) => byId.get(id)).filter(Boolean),
+      { maxPerCategoryVariant: 2 }
+    ).slice(0, 12);
+
+    complementaryGroups = aiRanked.groups
+      .map((g, idx) => ({
+        id: `group-${idx}`,
+        title: g.title,
+        subtitle: g.subtitle,
+        products: deduplicateProducts(
+          g.productIds.map((id) => byId.get(id)).filter(Boolean),
+          { maxPerCategoryVariant: 2 }
+        ).slice(0, 8),
+      }))
+      .filter((g) => g.products.length > 0);
+  } else {
+    topPicks = shortlisted.slice(0, 12);
+    if (topPicks.length > 0) {
+      complementaryGroups = [
+        {
+          id: 'cart-matches',
+          title: 'Recommended For Your Cart',
+          subtitle: `Based on ${cartItems.slice(0, 2).map((i) => `"${i.title.slice(0, 36)}"`).join(' & ')}`,
+          products: topPicks.slice(0, 8),
+        },
+      ];
+    }
+  }
+
+  const responsePayload = {
+    hasCartItems: true,
+    cartItemCount: cartItems.reduce((sum, i) => sum + (i.qty || 1), 0),
+    cartSummary: cartItems.map((i) => ({
+      _id: i._id,
+      title: i.title,
+      category: i.resolvedCategory,
+      brand: i.brand,
+      price: i.price,
+      qty: i.qty,
+    })),
+    cartCategories,
     topPicks,
-    categoryRecommendations: {
-      category: topCategory,
-      products: categoryRecommendations,
-    },
-    cartRecommendations,
-    searchRecommendations,
-    trending,
-    userPreferences,
-    hasHistory: sortedCategories.length > 0 || userOrders.length > 0 || (user?.cart?.length || 0) > 0 || recentSearches.length > 0,
+    complementaryGroups,
   };
+
+  cartRecResultCache.set(cartCacheKey, { value: responsePayload, expiresAt: Date.now() + 5 * 60 * 1000 });
+  return responsePayload;
+  })();
+
+  inFlightRecs.set(cartCacheKey, computePromise);
+  try {
+    return await computePromise;
+  } finally {
+    inFlightRecs.delete(cartCacheKey);
+  }
 }

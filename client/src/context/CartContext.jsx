@@ -5,8 +5,9 @@
  * Syncs seamlessly between LocalStorage and MongoDB backend.
  * =====================================================================
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { api, tokenStore } from '../lib/api';
+import { useAuth } from './AuthContext';
 
 const CartContext = createContext(null);
 const STORAGE_KEY = 'smartcart.cart.v2';
@@ -74,9 +75,9 @@ function reducer(state, action) {
   }
 }
 
-function readStoredCart() {
+function readStoredCart(key = `${STORAGE_KEY}.guest`) {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(key);
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -84,68 +85,177 @@ function readStoredCart() {
   }
 }
 
-export function CartProvider({ children }) {
-  const [items, dispatch] = useReducer(reducer, undefined, readStoredCart);
-  const [notice, setNotice] = useState(null);
+function normalizeServerCart(cart = []) {
+  return (Array.isArray(cart) ? cart : [])
+    .filter((item) => item && (item.product?._id || item.product || item._id))
+    .map((item) => ({
+      _id: item.product?._id || item.product || item._id,
+      title: item.title,
+      image: item.image,
+      price: Number(item.price),
+      brand: item.brand || 'Generic',
+      category: item.category || 'General',
+      countInStock: item.countInStock ?? 99,
+      qty: item.qty || 1,
+    }));
+}
 
-  // Hydrate cart from backend upon session start or login
+function cartFingerprint(list = []) {
+  return JSON.stringify(
+    (Array.isArray(list) ? list : []).map((i) => ({
+      _id: String(i._id || i.product || ''),
+      qty: Number(i.qty) || 1,
+    }))
+  );
+}
+
+export function CartProvider({ children }) {
+  const { user, loading: authLoading } = useAuth();
+  const userId = user?._id || null;
+  const storageKey = userId ? `${STORAGE_KEY}.${userId}` : `${STORAGE_KEY}.guest`;
+
+  const [items, dispatch] = useReducer(reducer, undefined, () => readStoredCart(`${STORAGE_KEY}.guest`));
+  const [notice, setNotice] = useState(null);
+  const [syncVersion, setSyncVersion] = useState(0);
+  const [isSyncing, setIsSyncing] = useState(false);
+
+  const prevUserIdRef = useRef(undefined);
+  const hydratedUserRef = useRef(undefined);
+  const lastSyncedHashRef = useRef('');
+
+  // Hydrate strictly user-specific cart upon session start, login, account switch, or logout
   useEffect(() => {
+    if (authLoading) return;
     let cancelled = false;
-    async function syncFromServer() {
-      if (!tokenStore.get()) return;
-      try {
-        const { cart } = await api.getCart();
-        if (!cancelled && cart && Array.isArray(cart) && cart.length > 0) {
-          // Merge server items with local items
-          const currentLocal = readStoredCart();
-          const mergedMap = new Map();
-          for (const item of cart) {
-            mergedMap.set(item.product?._id || item._id, {
-              _id: item.product?._id || item._id,
-              title: item.title,
-              image: item.image,
-              price: item.price,
-              brand: item.brand,
-              category: item.category,
-              countInStock: item.countInStock ?? 99,
-              qty: item.qty || 1,
-            });
+    const prevUserId = prevUserIdRef.current;
+    prevUserIdRef.current = userId;
+
+    async function syncOnAuthChange() {
+      if (!userId || !tokenStore.get()) {
+        hydratedUserRef.current = null;
+        lastSyncedHashRef.current = '';
+        if (prevUserId) {
+          dispatch({ type: 'SET_ITEMS', items: [] });
+          try {
+            localStorage.removeItem(`${STORAGE_KEY}.guest`);
+          } catch {
+            /* ignore */
           }
-          for (const item of currentLocal) {
-            if (!mergedMap.has(item._id)) {
-              mergedMap.set(item._id, item);
+        } else {
+          const guestItems = readStoredCart(`${STORAGE_KEY}.guest`);
+          dispatch({ type: 'SET_ITEMS', items: guestItems });
+        }
+        if (!cancelled) {
+          setIsSyncing(false);
+          setSyncVersion((v) => v + 1);
+        }
+        return;
+      }
+
+      try {
+        setIsSyncing(true);
+        const { cart } = await api.getCart();
+        if (cancelled) return;
+
+        const serverItems = normalizeServerCart(cart);
+        const mergedMap = new Map();
+        for (const sItem of serverItems) {
+          mergedMap.set(String(sItem._id), sItem);
+        }
+
+        // Only merge guest items if transitioning directly from guest -> logged in
+        if (prevUserId === null || prevUserId === undefined) {
+          const guestItems = readStoredCart(`${STORAGE_KEY}.guest`);
+          for (const gItem of guestItems) {
+            if (gItem?._id && !mergedMap.has(String(gItem._id))) {
+              mergedMap.set(String(gItem._id), gItem);
             }
           }
-          const merged = Array.from(mergedMap.values());
-          dispatch({ type: 'SET_ITEMS', items: merged });
+          try {
+            localStorage.removeItem(`${STORAGE_KEY}.guest`);
+          } catch {
+            /* ignore */
+          }
+        }
+
+        const finalItems = Array.from(mergedMap.values());
+        const finalHash = cartFingerprint(finalItems);
+
+        if (finalItems.length !== serverItems.length) {
+          await api.syncCart(finalItems).catch(() => {});
+        }
+
+        if (!cancelled) {
+          lastSyncedHashRef.current = finalHash;
+          hydratedUserRef.current = userId;
+          dispatch({ type: 'SET_ITEMS', items: finalItems });
+          setSyncVersion((v) => v + 1);
         }
       } catch {
-        // ignore
+        if (!cancelled) {
+          const cachedUserItems = readStoredCart(`${STORAGE_KEY}.${userId}`);
+          lastSyncedHashRef.current = cartFingerprint(cachedUserItems);
+          hydratedUserRef.current = userId;
+          dispatch({ type: 'SET_ITEMS', items: cachedUserItems });
+        }
+      } finally {
+        if (!cancelled) setIsSyncing(false);
       }
     }
 
-    syncFromServer();
+    syncOnAuthChange();
     return () => {
       cancelled = true;
+      setIsSyncing(false);
     };
-  }, []);
+  }, [userId, authLoading]);
 
-  // Save to LocalStorage and MongoDB
+  // Save to user-scoped LocalStorage and sync immediately to MongoDB whenever cart changes
   useEffect(() => {
+    if (authLoading) return;
+
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+      localStorage.setItem(storageKey, JSON.stringify(items));
     } catch {
       /* ignore */
     }
 
-    // Debounced sync to MongoDB if logged in (Shopping Cart Persistence)
-    if (tokenStore.get()) {
-      const timer = setTimeout(() => {
-        api.syncCart(items).catch(() => {});
-      }, 1000);
-      return () => clearTimeout(timer);
+    const currentHash = cartFingerprint(items);
+
+    if (!userId || !tokenStore.get()) {
+      setSyncVersion((v) => v + 1);
+      return;
     }
-  }, [items]);
+
+    if (hydratedUserRef.current !== userId) {
+      return;
+    }
+
+    if (currentHash === lastSyncedHashRef.current) {
+      return;
+    }
+
+    let cancelled = false;
+    setIsSyncing(true);
+
+    api
+      .syncCart(items)
+      .then(() => {
+        if (!cancelled) {
+          lastSyncedHashRef.current = currentHash;
+          setSyncVersion((v) => v + 1);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setIsSyncing(false);
+      });
+
+    return () => {
+      cancelled = true;
+      setIsSyncing(false);
+    };
+  }, [items, userId, storageKey, authLoading]);
 
   useEffect(() => {
     if (!notice) return undefined;
@@ -162,10 +272,10 @@ export function CartProvider({ children }) {
   const removeItem = useCallback((id) => dispatch({ type: 'REMOVE', id }), []);
   const clearCart = useCallback(() => {
     dispatch({ type: 'CLEAR' });
-    if (tokenStore.get()) {
-      api.syncCart([]).catch(() => {});
+    if (userId && tokenStore.get()) {
+      api.syncCart([]).then(() => setSyncVersion((v) => v + 1)).catch(() => {});
     }
-  }, []);
+  }, [userId]);
   const dismissNotice = useCallback(() => setNotice(null), []);
 
   const totals = useMemo(() => {
@@ -191,6 +301,8 @@ export function CartProvider({ children }) {
       count,
       totals,
       notice,
+      syncVersion,
+      isSyncing,
       addItem,
       setQty,
       removeItem,
@@ -198,7 +310,7 @@ export function CartProvider({ children }) {
       dismissNotice,
       isInCart: (id) => items.some((i) => i._id === id),
     }),
-    [items, count, totals, notice, addItem, setQty, removeItem, clearCart, dismissNotice]
+    [items, count, totals, notice, syncVersion, isSyncing, addItem, setQty, removeItem, clearCart, dismissNotice]
   );
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

@@ -7,7 +7,15 @@
  * =====================================================================
  */
 import Product from '../models/Product.js';
-import { generateEmbedding } from './ragService.js';
+import { generateEmbedding, bumpCatalogVersion, getCatalogVersion } from './ragService.js';
+import {
+  classifyProduct,
+  strictTokenMatch,
+  isValidShoppingQuery,
+} from './catalogClassifier.js';
+
+const inFlightGenerations = new Map();
+const searchJudgeCache = new Map();
 
 const OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
 
@@ -32,7 +40,7 @@ const CATEGORY_IMAGE_MAP = [
   { match: /\b(hoodie|sweatshirt|jacket|sweater|coat)\b/i, url: 'https://images.unsplash.com/photo-1556905055-8f358a7a47b2?auto=format&fit=crop&w=800&q=80' },
   { match: /\b(jeans|denim|trousers|pants)\b/i, url: 'https://images.unsplash.com/photo-1541099649105-f69ad21f3246?auto=format&fit=crop&w=800&q=80' },
   { match: /\b(dress|kurti|saree|ethnic)\b/i, url: 'https://images.unsplash.com/photo-1515372039744-b8f02a3ae446?auto=format&fit=crop&w=800&q=80' },
-  
+
   // Tech & Electronics
   { match: /keyboard|keycap/i, url: 'https://images.unsplash.com/photo-1587829741301-dc798b83add3?auto=format&fit=crop&w=800&q=80' },
   { match: /mouse|mousepad/i, url: 'https://images.unsplash.com/photo-1615663245857-ac93bb7c39e7?auto=format&fit=crop&w=800&q=80' },
@@ -42,10 +50,10 @@ const CATEGORY_IMAGE_MAP = [
   { match: /watch|smartwatch|band/i, url: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=800&q=80' },
   { match: /camera|dslr|lens/i, url: 'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=800&q=80' },
   { match: /drone|quadcopter/i, url: 'https://images.unsplash.com/photo-1507582020474-9a35b7d455d9?auto=format&fit=crop&w=800&q=80' },
-  
+
   // Footwear strictly matched only when explicitly footwear
   { match: /\b(shoe|sneaker|footwear|boot|sandal|loafer|brogue|clogs|slippers)\b/i, url: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=800&q=80' },
-  
+
   // Hats & Caps
   { match: /\b(cap|hat|beanie|snapback|baseball cap|beret)\b/i, url: 'https://images.unsplash.com/photo-1588850561407-ed78c282e89b?auto=format&fit=crop&w=800&q=80' },
 
@@ -87,6 +95,63 @@ export function getCuratedProductImage(title = '', category = '', tags = []) {
 /**
  * Fetch authentic online product images directly from retail & manufacturer CDNs
  */
+const BLOCKED_IMAGE_HOSTS = [
+  'lookaside.',
+  'instagram.com',
+  'facebook.com',
+  'fbsbx.com',
+  'tiktok.com',
+  'pinterest.',
+  'wixstatic.com',
+  'bigbasket.com',
+  'grofers.com',
+  'ozbargain.com',
+  '1x1',
+  'pixel',
+  'favicon',
+];
+
+const PREFERRED_IMAGE_HOSTS = ['m.media-amazon.com', 'images-na.ssl-images-amazon.com', 'rukminim', 'images.unsplash.com'];
+
+export async function isImageUrlReachable(imgUrl, timeoutMs = 3000) {
+  if (!imgUrl || typeof imgUrl !== 'string' || !imgUrl.startsWith('https://')) return false;
+  const lower = imgUrl.toLowerCase();
+  if (BLOCKED_IMAGE_HOSTS.some((h) => lower.includes(h))) return false;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    let res = await fetch(imgUrl, {
+      method: 'HEAD',
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+        Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+      },
+    });
+    if (res.status === 405 || res.status === 403) {
+      res = await fetch(imgUrl, {
+        method: 'GET',
+        redirect: 'follow',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+          Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+          Range: 'bytes=0-1024',
+        },
+      });
+    }
+    if (!res.ok) return false;
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    return ct.startsWith('image/');
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function fetchRealOnlineProductImages(title = '', brand = '', category = '') {
   const searchQuery = `${brand} ${title} product amazon`.replace(/\s+/g, ' ').trim();
   try {
@@ -94,29 +159,47 @@ export async function fetchRealOnlineProductImages(title = '', brand = '', categ
     const res = await fetch(url, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
         'Accept-Language': 'en-US,en;q=0.5',
       },
     });
     const html = await res.text();
     const regex = /murl&quot;:&quot;(https:[^&]+)&quot;/g;
     let match;
-    const urls = [];
+    const rawCandidates = [];
     while ((match = regex.exec(html)) !== null) {
       const imgUrl = decodeURIComponent(match[1]);
+      const lower = imgUrl.toLowerCase();
+      if (BLOCKED_IMAGE_HOSTS.some((h) => lower.includes(h))) continue;
       if (
         imgUrl.match(/\.(jpg|jpeg|png|webp)($|\?)/i) ||
         imgUrl.includes('amazon') ||
         imgUrl.includes('flixcart') ||
         imgUrl.includes('media')
       ) {
-        if (!imgUrl.includes('1x1') && !imgUrl.includes('pixel') && !imgUrl.includes('favicon')) {
-          urls.push(imgUrl);
+        if (!rawCandidates.includes(imgUrl)) {
+          rawCandidates.push(imgUrl);
         }
       }
+      if (rawCandidates.length >= 12) break;
     }
-    if (urls.length > 0) {
-      return urls;
+
+    // Prioritize reliable CDN hosts first
+    rawCandidates.sort((a, b) => {
+      const aPref = PREFERRED_IMAGE_HOSTS.some((h) => a.toLowerCase().includes(h)) ? 0 : 1;
+      const bPref = PREFERRED_IMAGE_HOSTS.some((h) => b.toLowerCase().includes(h)) ? 0 : 1;
+      return aPref - bPref;
+    });
+
+    const verified = [];
+    const checks = await Promise.all(
+      rawCandidates.slice(0, 8).map(async (u) => ((await isImageUrlReachable(u, 3000)) ? u : null))
+    );
+    for (const u of checks) {
+      if (u) verified.push(u);
+    }
+    if (verified.length > 0) {
+      return verified;
     }
   } catch (err) {
     console.warn(`[Image Fetch] Could not fetch real image for "${title}":`, err.message);
@@ -132,36 +215,53 @@ export async function callOpenRouter({
   model = process.env.OPENROUTER_MODEL || 'openrouter/auto',
   temperature = 0.7,
   max_tokens = 1500,
+  response_format,
 }) {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) {
     throw new Error('OPENROUTER_API_KEY is not configured in server/.env');
   }
 
-  const sendRequest = async (targetModel) => {
-    return fetch(OPENROUTER_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'HTTP-Referer': 'http://localhost:5173',
-        'X-Title': 'SmartCart India Storefront',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: targetModel,
-        messages,
-        temperature,
-        max_tokens,
-      }),
-    });
+  const sendRequest = async (targetModel, includeResponseFormat = true) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 14000);
+    const bodyObj = {
+      model: targetModel,
+      messages,
+      temperature,
+      max_tokens,
+    };
+    if (includeResponseFormat && response_format) {
+      bodyObj.response_format = response_format;
+    }
+    try {
+      return await fetch(OPENROUTER_ENDPOINT, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Authorization': `Bearer ${apiKey}`,
+          'HTTP-Referer': 'http://localhost:5173',
+          'X-Title': 'SmartCart India Storefront',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(bodyObj),
+      });
+    } finally {
+      clearTimeout(timer);
+    }
   };
 
-  let response = await sendRequest(model);
+  let response = await sendRequest(model, true);
+
+  // Retry without response_format if the routed model rejects json_object
+  if (!response.ok && response_format && response.status === 400) {
+    response = await sendRequest(model, false);
+  }
 
   // If primary model fails with 404 (BYOK constraint) or 400/429 and isn't openrouter/auto, try openrouter/auto
   if (!response.ok && model !== 'openrouter/auto') {
     console.warn(`[OpenRouter] Model "${model}" returned status ${response.status}. Falling back to "openrouter/auto"...`);
-    response = await sendRequest('openrouter/auto');
+    response = await sendRequest('openrouter/auto', false);
   }
 
   if (!response.ok) {
@@ -175,119 +275,350 @@ export async function callOpenRouter({
 }
 
 /**
+ * Parse JSON safely from an LLM completion response
+ */
+export function parseJSONFromLLM(rawContent = '') {
+  let jsonStr = String(rawContent || '').trim();
+  if (jsonStr.startsWith('```json')) jsonStr = jsonStr.slice(7);
+  else if (jsonStr.startsWith('```')) jsonStr = jsonStr.slice(3);
+  if (jsonStr.endsWith('```')) jsonStr = jsonStr.slice(0, -3);
+  jsonStr = jsonStr.trim();
+
+  // Strip raw control characters other than \n, \r, \t that break JSON.parse
+  jsonStr = jsonStr.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ' ');
+
+  const firstArr = jsonStr.indexOf('[');
+  const lastArr = jsonStr.lastIndexOf(']');
+  const firstObj = jsonStr.indexOf('{');
+  const lastObj = jsonStr.lastIndexOf('}');
+
+  let sliceStr = jsonStr;
+  if (firstObj !== -1 && lastObj > firstObj && (firstArr === -1 || firstObj < firstArr)) {
+    sliceStr = jsonStr.slice(firstObj, lastObj + 1);
+  } else if (firstArr !== -1 && lastArr > firstArr) {
+    sliceStr = jsonStr.slice(firstArr, lastArr + 1);
+  }
+
+  return JSON.parse(sliceStr);
+}
+
+/**
+ * Dynamic AI Semantic Search Judge & Disambiguator (with TTL cache)
+ * Uses short 1-based numeric candidate indices so LLM responses are compact and reliable.
+ */
+export async function judgeSearchCandidates(query, candidates = []) {
+  const cleanQuery = String(query || '').trim();
+  if (!cleanQuery || !isValidShoppingQuery(cleanQuery)) {
+    return { isValidProductIntent: false, matchingIds: [], shouldExpandCatalog: false, expansionHint: '' };
+  }
+
+  const candidateList = candidates.slice(0, 40);
+  const candidateSummary = candidateList.map((p, idx) => ({
+    idx: idx + 1,
+    title: p.title,
+    category: p.category,
+    brand: p.brand,
+  }));
+
+  const cacheKey = `${cleanQuery.toLowerCase()}|v${getCatalogVersion()}|${candidateList.map((c) => c._id).join(',')}`;
+  const cached = searchJudgeCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+
+  if (!process.env.OPENROUTER_API_KEY) {
+    const fallbackIds = candidateList
+      .filter((p) => strictTokenMatch(p, cleanQuery).matched)
+      .map((p) => String(p._id));
+    return {
+      isValidProductIntent: true,
+      matchingIds: fallbackIds,
+      shouldExpandCatalog: fallbackIds.length < 3,
+      expansionHint: '',
+    };
+  }
+
+  try {
+    const prompt = `You are a precision e-commerce search relevance judge.
+User Query: "${cleanQuery}"
+
+Candidate Products in Store:
+${JSON.stringify(candidateSummary)}
+
+Evaluate strictly and output ONLY valid JSON:
+{
+  "isValidProductIntent": true,
+  "matchingIndices": [1, 2],
+  "shouldExpandCatalog": false,
+  "expansionHint": ""
+}
+
+Rules:
+1. "isValidProductIntent": true ONLY if "${cleanQuery}" refers to a real consumer product sold on an Indian retail store. Set false for gibberish, random IDs, person names, abstract/unrelated words (like "man", "hello", "ravinder"), or impossible products.
+2. "matchingIndices": ordered best match first, include ONLY candidate "idx" numbers that genuinely ARE the product the user intends to buy.
+   - Respect compound words & true physical identity: e.g. "kneecap"/"knee cap" = orthopedic knee compression brace (NEVER baseball caps); "cap" = headwear cap (NEVER knee caps, USB flash drives, markers, or capsules); "laptop" = laptop computer (NEVER laptop backpacks, stands, cooling pads, or hubs); "osmo camera" = DJI Osmo camera specifically (NEVER generic smartphones or drones); "usb cable" = charging/data USB cable (NEVER flash drives, hubs, or audio extension cables); "books" = printed books (NEVER backpacks or chairs).
+   - If NO candidates truly match, return [].
+3. "shouldExpandCatalog": true if isValidProductIntent is true AND fewer than 4 candidates truly match.
+4. "expansionHint": short 1-sentence instruction if shouldExpandCatalog is true describing exact product type to generate and what unrelated items to avoid.`;
+
+    const raw = await callOpenRouter({
+      messages: [
+        { role: 'system', content: 'Return valid RFC-8259 JSON only.' },
+        { role: 'user', content: prompt },
+      ],
+      temperature: 0,
+      max_tokens: 500,
+      response_format: { type: 'json_object' },
+    });
+
+    const parsed = parseJSONFromLLM(raw);
+    const matchingIndices = Array.isArray(parsed?.matchingIndices) ? parsed.matchingIndices : [];
+    const matchingIds = [];
+    const seen = new Set();
+    for (const rawIdx of matchingIndices) {
+      const idx = Number(rawIdx) - 1;
+      if (Number.isInteger(idx) && idx >= 0 && idx < candidateList.length) {
+        const id = String(candidateList[idx]._id);
+        if (!seen.has(id)) {
+          seen.add(id);
+          matchingIds.push(id);
+        }
+      }
+    }
+
+    const result = {
+      isValidProductIntent: Boolean(parsed?.isValidProductIntent),
+      matchingIds,
+      shouldExpandCatalog: Boolean(parsed?.shouldExpandCatalog),
+      expansionHint: String(parsed?.expansionHint || '').trim(),
+    };
+
+    searchJudgeCache.set(cacheKey, { value: result, expiresAt: Date.now() + 5 * 60 * 1000 });
+    return result;
+  } catch (err) {
+    console.warn(`[OpenRouter Search Judge] Warning: ${err.message}. Falling back to strict token match.`);
+    const fallbackIds = candidateList
+      .filter((p) => strictTokenMatch(p, cleanQuery).matched)
+      .map((p) => String(p._id));
+    return {
+      isValidProductIntent: true,
+      matchingIds: fallbackIds,
+      shouldExpandCatalog: fallbackIds.length < 3,
+      expansionHint: '',
+    };
+  }
+}
+
+/**
  * Synthesize and persist missing products when user search returns 0 results
  * Returns array of saved MongoDB Product documents
  */
-export async function generateProductsForQuery(searchQuery, count = 3) {
+export async function generateProductsForQuery(searchQuery, count = 4, options = {}) {
   if (!searchQuery || !searchQuery.trim()) return [];
 
   const cleanQuery = searchQuery.trim();
-  console.log(`[OpenRouter] Query "${cleanQuery}" not in catalog. Requesting ${count} products from OpenRouter...`);
+  if (!isValidShoppingQuery(cleanQuery)) {
+    console.log(`[OpenRouter] Skipping invalid/non-product query "${cleanQuery}".`);
+    return [];
+  }
 
-  const systemPrompt = `You are a product database generator for an Indian e-commerce platform.
-When given a user search query, generate realistic, authentic e-commerce products sold in the Indian market.
+  const lockKey = cleanQuery.toLowerCase();
+  if (inFlightGenerations.has(lockKey)) {
+    return inFlightGenerations.get(lockKey);
+  }
+
+  const runPromise = (async () => {
+    const contextHint = options.contextHint ? `\nIMPORTANT CONTEXTUAL CONSTRAINT: ${options.contextHint}` : '';
+    console.log(`[OpenRouter] Query "${cleanQuery}" needs catalog results. Requesting ${count} products from OpenRouter...`);
+
+    const systemPrompt = `You are a product database generator for an Indian e-commerce platform.
+When given a user search query, generate realistic, authentic e-commerce products sold in the Indian market across varied trusted brands and price tiers.
+CRITICAL RULE: If the query is gibberish, a random string, a person's name, an impossible/non-existent product, or NOT a real physical retail product commonly sold in India, output ONLY [] (an empty JSON array) and DO NOT invent fake products.
 All prices must be in Indian Rupees (₹ INR).
-Output ONLY a valid JSON array of ${count} products. Do not include markdown codeblocks, explanation, or backticks.
+Output ONLY a valid JSON array of ${count} distinct products (or [] if not a valid retail product). Do not include markdown codeblocks, explanation, or backticks.
+Keep descriptions concise (1-2 sentences). NEVER put unescaped double quotes inside JSON string values (write 15.6-inch instead of 15.6").
 Each object in the array MUST have:
 - "title": Descriptive Indian product title (string)
 - "brand": Authentic brand name (string)
-- "category": Broad retail category, e.g. "Electronics", "Computers & Accessories", "Gaming", "Health & Personal Care", "Home & Kitchen", "Fashion", "Sports & Fitness" (string)
-- "price": Selling price in INR (integer, e.g. 1999, 4499, 29990)
-- "mrp": Original MRP in INR (integer, strictly greater than price, e.g. 2999, 6999, 39990)
-- "description": High-converting detailed product description (string)
+- "category": Must be one of: "Computers & Accessories", "Smartphones & Tablets", "Mobile Accessories", "Audio & Wearables", "Gaming & Accessories", "Electronics", "Fashion & Apparel", "Sports & Fitness", "Home & Kitchen", "Health & Personal Care", "Office & School Supplies" (string)
+- "price": Selling price in INR (integer, e.g. 799, 1999, 4499, 29990)
+- "mrp": Original MRP in INR (integer, strictly greater than price)
+- "description": Concise 1-2 sentence description matching the exact product type and intended use (string)
 - "rating": Decimal between 4.0 and 4.9 (number)
-- "numReviews": Integer review count between 25 and 450 (integer)
+- "numReviews": Integer review count between 25 and 650 (integer)
 - "countInStock": Available warehouse stock between 8 and 35 (integer)
-- "tags": Array of 3-6 relevant search keyword tags (array of strings)
-- "specifications": Key-value object with 3-6 technical specifications (object)
+- "tags": Array of 3-5 relevant search keyword tags (array of strings)
+- "specifications": Key-value object with 3-4 short specifications (object)${contextHint}
 `;
 
-  try {
-    const rawContent = await callOpenRouter({
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: `Generate ${count} realistic products matching user search: "${cleanQuery}"` },
-      ],
-      temperature: 0.6,
-      max_tokens: 1800,
-    });
-
-    // Strip markdown if model included backticks
-    let jsonStr = rawContent.trim();
-    if (jsonStr.startsWith('```json')) {
-      jsonStr = jsonStr.slice(7);
-    } else if (jsonStr.startsWith('```')) {
-      jsonStr = jsonStr.slice(3);
-    }
-    if (jsonStr.endsWith('```')) {
-      jsonStr = jsonStr.slice(0, -3);
-    }
-    jsonStr = jsonStr.trim();
-
-    // Extract exact JSON array bounds in case model added extra text
-    const startIdx = jsonStr.indexOf('[');
-    const endIdx = jsonStr.lastIndexOf(']');
-    if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
-      jsonStr = jsonStr.slice(startIdx, endIdx + 1);
-    }
-
-    const parsed = JSON.parse(jsonStr);
-    if (!Array.isArray(parsed) || parsed.length === 0) {
-      console.warn('[OpenRouter] Model did not return an array of products');
-      return [];
-    }
-
-    // Process and persist into MongoDB
-    const createdDocs = [];
-    for (const item of parsed) {
-      const price = Number(item.price) || 999;
-      const mrp = Number(item.mrp) && Number(item.mrp) > price ? Number(item.mrp) : Math.round(price * 1.35);
-      const title = String(item.title || `${cleanQuery} Premium Edition`).trim();
-      const brand = String(item.brand || 'SmartCart Select').trim();
-      const category = String(item.category || 'General').trim();
-      const description = String(item.description || title).trim();
-      const tags = Array.isArray(item.tags) ? item.tags : [cleanQuery.toLowerCase()];
-      
-      // Ensure clothing / apparel / shirts always get proper apparel images (never shoes or random ads)
-      const isClothingOrShirt = /\b(shirt|t-?shirt|tee|polo|apparel|clothing|hoodie|jacket|dress|top|henley)\b/i.test(`${title} ${category} ${cleanQuery}`);
-      let image = '';
-      let images = [];
-      if (isClothingOrShirt) {
-        image = getCuratedProductImage(title, category, tags);
-        images = [image];
-      } else {
-        const realImages = await fetchRealOnlineProductImages(title, brand, category);
-        image = realImages.length > 0 ? realImages[0] : getCuratedProductImage(title, category, tags);
-        images = realImages.length > 0 ? realImages.slice(0, 4) : [image];
-      }
-
-      // Compute vector embedding for RAG
-      const embedding = await generateEmbedding(`${title} ${brand} ${category} ${description} ${tags.join(' ')}`);
-
-      const product = await Product.create({
-        title,
-        brand,
-        category,
-        price,
-        mrp,
-        description,
-        image,
-        images,
-        rating: Number(item.rating) || 4.5,
-        numReviews: Number(item.numReviews) || 48,
-        countInStock: Number(item.countInStock) || 15,
-        tags,
-        specifications: item.specifications || {},
-        embedding,
+    try {
+      const rawContent = await callOpenRouter({
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: `Generate ${count} diverse, realistic products matching user intent: "${cleanQuery}" (or [] if invalid/impossible)` },
+        ],
+        temperature: 0.45,
+        max_tokens: 3000,
       });
 
-      createdDocs.push(product);
-    }
+      let jsonStr = rawContent.trim();
+      if (jsonStr.startsWith('```json')) jsonStr = jsonStr.slice(7);
+      else if (jsonStr.startsWith('```')) jsonStr = jsonStr.slice(3);
+      if (jsonStr.endsWith('```')) jsonStr = jsonStr.slice(0, -3);
+      jsonStr = jsonStr.trim().replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ' ');
 
-    console.log(`[OpenRouter] Successfully generated & persisted ${createdDocs.length} new products in MongoDB for "${cleanQuery}"!`);
-    return createdDocs;
-  } catch (err) {
-    console.error(`[OpenRouter] Failed to generate products for query "${cleanQuery}":`, err.message);
-    return [];
+      const startIdx = jsonStr.indexOf('[');
+      const endIdx = jsonStr.lastIndexOf(']');
+      const objStartIdx = jsonStr.indexOf('{');
+      const objEndIdx = jsonStr.lastIndexOf('}');
+
+      let sliceStr = jsonStr;
+      if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+        if (objStartIdx !== -1 && objStartIdx < startIdx && objEndIdx > endIdx) {
+          sliceStr = jsonStr.slice(objStartIdx, objEndIdx + 1);
+        } else {
+          sliceStr = jsonStr.slice(startIdx, endIdx + 1);
+        }
+      }
+
+      let parsed = [];
+      try {
+        const rawParsed = JSON.parse(sliceStr);
+        if (Array.isArray(rawParsed)) {
+          parsed = rawParsed;
+        } else if (rawParsed && typeof rawParsed === 'object') {
+          parsed = rawParsed.products || rawParsed.items || rawParsed.data || [];
+        }
+      } catch {
+        const recovered = [];
+        let depth = 0;
+        let objStart = -1;
+        let inString = false;
+        let escaped = false;
+        for (let i = 0; i < sliceStr.length; i++) {
+          const ch = sliceStr[i];
+          if (escaped) {
+            escaped = false;
+            continue;
+          }
+          if (ch === '\\') {
+            escaped = true;
+            continue;
+          }
+          if (ch === '"') {
+            inString = !inString;
+            continue;
+          }
+          if (!inString) {
+            if (ch === '{') {
+              if (depth === 0) objStart = i;
+              depth++;
+            } else if (ch === '}') {
+              depth--;
+              if (depth === 0 && objStart !== -1) {
+                try {
+                  const candidate = JSON.parse(sliceStr.slice(objStart, i + 1));
+                  if (candidate && candidate.title) recovered.push(candidate);
+                } catch {
+                  // skip malformed object
+                }
+                objStart = -1;
+              }
+            }
+          }
+        }
+        parsed = recovered;
+      }
+
+      if (!Array.isArray(parsed) || parsed.length === 0) {
+        console.log(`[OpenRouter] No valid products returned for "${cleanQuery}".`);
+        return [];
+      }
+
+      // Process and persist into MongoDB
+      const createdDocs = [];
+      for (const item of parsed) {
+        if (!item || !item.title) continue;
+        const price = Number(item.price) || 999;
+        const mrp = Number(item.mrp) && Number(item.mrp) > price ? Number(item.mrp) : Math.round(price * 1.35);
+        const title = String(item.title).trim();
+        const brand = String(item.brand || 'SmartCart Select').trim();
+        const rawCategory = String(item.category || 'Electronics').trim();
+        const description = String(item.description || title).trim();
+        const tags = Array.isArray(item.tags) ? item.tags : [cleanQuery.toLowerCase()];
+
+        const classified = classifyProduct({ title, brand, category: rawCategory, tags, description });
+        const category = classified.category;
+
+        // Ensure at least one core token from cleanQuery appears in generated title/tags/category unless contextHint broadened query
+        if (!options.skipTokenCheck && !strictTokenMatch({ title, brand, category, tags }, cleanQuery).matched) {
+          // Check compound/word presence lightly so valid synonyms like "sneakers" for "running shoes" still pass
+          const qWords = cleanQuery.toLowerCase().split(/\s+/).filter((w) => w.length >= 3);
+          const metaStr = `${title} ${brand} ${category} ${tags.join(' ')}`.toLowerCase();
+          const anyWordPresent = qWords.some((w) => metaStr.includes(w));
+          if (!anyWordPresent) {
+            console.warn(`[OpenRouter] Discarded unrelated item "${title}" for query "${cleanQuery}".`);
+            continue;
+          }
+        }
+
+        const existing = await Product.findOne({
+          title: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+        });
+        if (existing) {
+          createdDocs.push(existing);
+          continue;
+        }
+
+        const isClothingOrShirt = /\b(shirt|t-?shirt|tee|polo|apparel|clothing|hoodie|jacket|dress|top|henley)\b/i.test(`${title} ${category} ${cleanQuery}`);
+        let image = '';
+        let images = [];
+        if (isClothingOrShirt) {
+          image = getCuratedProductImage(title, category, tags);
+          images = [image];
+        } else {
+          const realImages = await fetchRealOnlineProductImages(title, brand, category);
+          image = realImages.length > 0 ? realImages[0] : getCuratedProductImage(title, category, tags);
+          images = realImages.length > 0 ? realImages.slice(0, 4) : [image];
+        }
+
+        const embedding = await generateEmbedding(`${title} ${brand} ${category} ${description} ${tags.join(' ')}`);
+
+        const product = await Product.create({
+          title,
+          brand,
+          category,
+          price,
+          mrp,
+          description,
+          image,
+          images,
+          rating: Number(item.rating) || 4.5,
+          numReviews: Number(item.numReviews) || 48,
+          countInStock: Number(item.countInStock) || 15,
+          tags,
+          specifications: item.specifications || {},
+          embedding,
+        });
+
+        createdDocs.push(product);
+      }
+
+      if (createdDocs.length > 0) {
+        bumpCatalogVersion();
+      }
+      console.log(`[OpenRouter] Successfully generated & persisted ${createdDocs.length} products in MongoDB for "${cleanQuery}"!`);
+      return createdDocs;
+    } catch (err) {
+      console.error(`[OpenRouter] Failed to generate products for query "${cleanQuery}":`, err.message);
+      return [];
+    }
+  })();
+
+  inFlightGenerations.set(lockKey, runPromise);
+  try {
+    return await runPromise;
+  } finally {
+    inFlightGenerations.delete(lockKey);
   }
 }

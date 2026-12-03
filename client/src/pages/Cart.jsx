@@ -53,7 +53,9 @@ export default function Cart() {
   // Payment Method selection (Feature 6)
   const [paymentMethod, setPaymentMethod] = useState('online'); // 'online' | 'cod'
   const [placing, setPlacing] = useState(false);
+  const [savingAddress, setSavingAddress] = useState(false);
   const [error, setError] = useState(null);
+  const [modalError, setModalError] = useState(null);
 
   // Online Payment Simulation Modal State (if Razorpay key is test/simulated)
   const [showSimulatedGateway, setShowSimulatedGateway] = useState(false);
@@ -119,28 +121,57 @@ export default function Cart() {
   // Handle adding a new address
   async function handleSaveNewAddress(e) {
     e.preventDefault();
-    if (!newAddr.fullName?.trim() || !newAddr.mobileNumber?.trim() || !newAddr.houseNo?.trim() || !newAddr.street?.trim() || !newAddr.city?.trim() || !newAddr.pinCode?.trim()) {
-      setError('Please fill all address fields');
+    setModalError(null);
+
+    if (!isAuthenticated) {
+      setModalError('Please sign in to your account to save a delivery address.');
       return;
     }
-    if (!/^[6-9]\d{9}$/.test(newAddr.mobileNumber.trim())) {
-      setError('Please enter a valid 10-digit mobile number');
+
+    const cleanMobile = (newAddr.mobileNumber || '').replace(/^\+?91[\s-]?/, '').replace(/[\s-]/g, '').trim();
+    const cleanPin = (newAddr.pinCode || '').replace(/\s/g, '').trim();
+
+    if (
+      !newAddr.fullName?.trim() ||
+      !cleanMobile ||
+      !newAddr.houseNo?.trim() ||
+      !newAddr.street?.trim() ||
+      !newAddr.city?.trim() ||
+      !cleanPin
+    ) {
+      setModalError('Please fill in all required delivery address fields.');
       return;
     }
-    if (!/^\d{6}$/.test(newAddr.pinCode.trim())) {
-      setError('Please enter a valid 6-digit Indian PIN code');
+    if (!/^[6-9]\d{9}$/.test(cleanMobile)) {
+      setModalError('Please enter a valid 10-digit Indian mobile number starting with 6-9.');
+      return;
+    }
+    if (!/^\d{6}$/.test(cleanPin)) {
+      setModalError('Please enter a valid 6-digit Indian PIN code.');
       return;
     }
 
     try {
+      setSavingAddress(true);
       setError(null);
-      const addresses = await addAddress(newAddr);
+      const addresses = await addAddress({
+        ...newAddr,
+        fullName: newAddr.fullName.trim(),
+        mobileNumber: cleanMobile,
+        houseNo: newAddr.houseNo.trim(),
+        street: newAddr.street.trim(),
+        city: newAddr.city.trim(),
+        pinCode: cleanPin,
+      });
       if (addresses && addresses.length > 0) {
-        setSelectedAddressId(addresses[addresses.length - 1]._id);
+        const newest = addresses[addresses.length - 1];
+        setSelectedAddressId(newest._id);
       }
       setShowAddAddressModal(false);
     } catch (err) {
-      setError(err.message || 'Failed to save address');
+      setModalError(err.message || 'Failed to save address. Please try again.');
+    } finally {
+      setSavingAddress(false);
     }
   }
 
@@ -407,7 +438,14 @@ export default function Cart() {
               </div>
               <button
                 type="button"
-                onClick={() => setShowAddAddressModal(true)}
+                onClick={() => {
+                  if (!isAuthenticated) {
+                    navigate('/login?redirect=/cart');
+                    return;
+                  }
+                  setModalError(null);
+                  setShowAddAddressModal(true);
+                }}
                 className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800 transition"
               >
                 <PlusCircle size={14} /> Add New Address
@@ -460,10 +498,17 @@ export default function Cart() {
                 <p className="text-xs text-neutral-600 font-medium">No saved addresses found.</p>
                 <button
                   type="button"
-                  onClick={() => setShowAddAddressModal(true)}
+                  onClick={() => {
+                    if (!isAuthenticated) {
+                      navigate('/login?redirect=/cart');
+                      return;
+                    }
+                    setModalError(null);
+                    setShowAddAddressModal(true);
+                  }}
                   className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 transition"
                 >
-                  <PlusCircle size={14} /> Add Delivery Address
+                  <PlusCircle size={14} /> {isAuthenticated ? 'Add Delivery Address' : 'Sign In to Add Address'}
                 </button>
               </div>
             )}
@@ -653,7 +698,6 @@ export default function Cart() {
                   <input
                     type="tel"
                     required
-                    pattern="[6-9][0-9]{9}"
                     value={newAddr.mobileNumber}
                     onChange={(e) => setNewAddr({ ...newAddr, mobileNumber: e.target.value })}
                     placeholder="e.g. 9812345678"
@@ -737,19 +781,36 @@ export default function Cart() {
                 </label>
               </div>
 
+              {modalError && (
+                <div className="p-3 rounded-xl bg-red-50 text-red-700 text-xs flex items-center gap-2 border border-red-200">
+                  <AlertCircle size={15} className="shrink-0 text-red-600" />
+                  <span>{modalError}</span>
+                </div>
+              )}
+
               <div className="flex justify-end gap-2 pt-4 border-t border-neutral-100">
                 <button
                   type="button"
-                  onClick={() => setShowAddAddressModal(false)}
+                  onClick={() => {
+                    setModalError(null);
+                    setShowAddAddressModal(false);
+                  }}
                   className="px-4 py-2 text-xs font-semibold text-neutral-600 hover:bg-neutral-100 rounded-xl"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-bold bg-emerald-700 text-white rounded-xl hover:bg-emerald-800"
+                  disabled={savingAddress}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-emerald-700 text-white rounded-xl hover:bg-emerald-800 disabled:opacity-50"
                 >
-                  Save Address
+                  {savingAddress ? (
+                    <>
+                      <Loader2 size={13} className="animate-spin" /> Saving...
+                    </>
+                  ) : (
+                    'Save Address'
+                  )}
                 </button>
               </div>
             </form>

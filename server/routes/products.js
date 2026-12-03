@@ -9,9 +9,15 @@ import Product from '../models/Product.js';
 import { protect, adminOnly, optionalAuth } from '../middleware/auth.js';
 import { upload } from '../middleware/upload.js';
 import { syncRealProductsIntoDB } from '../services/productIngestionService.js';
-import { recordUserSearch, recordProductView } from '../services/recommendationService.js';
-import { generateEmbedding, cosineSimilarity } from '../services/ragService.js';
-import { generateProductsForQuery } from '../services/openRouterService.js';
+import { generateEmbedding, cosineSimilarity, bumpCatalogVersion } from '../services/ragService.js';
+import { generateProductsForQuery, judgeSearchCandidates } from '../services/openRouterService.js';
+import {
+  extractQueryTokens,
+  strictTokenMatch,
+  deduplicateProducts,
+  classifyProduct,
+  isValidShoppingQuery,
+} from '../services/catalogClassifier.js';
 
 const router = express.Router();
 
@@ -22,7 +28,15 @@ const router = express.Router();
  */
 router.get('/', optionalAuth, async (req, res, next) => {
   try {
-    const { search = '', category = '', minPrice, maxPrice, sort = search.trim() ? 'relevance' : 'oldest' } = req.query;
+    const {
+      search = '',
+      category = '',
+      minPrice,
+      maxPrice,
+      page,
+      limit,
+      sort = search.trim() ? 'relevance' : 'oldest',
+    } = req.query;
 
     const filter = {
       category: { $nin: ['Toys & Games', 'toys & games', 'Toys and Games'] },
@@ -45,106 +59,112 @@ router.get('/', optionalAuth, async (req, res, next) => {
       if (maxPrice !== undefined && maxPrice !== '') filter.price.$lte = Number(maxPrice);
     }
 
-    // Record user activity for recommendation engine (Feature 4)
-    if (search.trim() && req.user) {
-      recordUserSearch(req.user._id, search.trim(), category);
-    }
-
     let products = [];
     let total = 0;
 
-    // AI Semantic Dense Vector & Intent Search (when search query is present)
+    // Dynamic Context-Aware Semantic Search (zero hardcoded keyword rules)
     if (search.trim()) {
       const qClean = search.trim();
-      const qLower = qClean.toLowerCase();
-      const searchTerms = qLower.split(/\s+/).filter((t) => t.length >= 2);
-      const termRegexes = searchTerms.map((t) => new RegExp(`\\b${t}(s|es)?\\b`, 'i'));
-      const queryEmbedding = await generateEmbedding(qClean);
 
-      // Fetch candidates matching category and price
-      const candidates = await Product.find(filter).select('+embedding').lean();
-
-      // Category conflict detectors
-      const isKitchenQuery = /\b(pan|cooker|tawa|kadai|pot|cookware|kettle|blender|grinder|utensil)\b/i.test(qLower);
-      const isLaptopQuery = /\b(laptop|notebook|macbook|chromebook)\b/i.test(qLower);
-      const isAudioQuery = /\b(headphone|earbud|headset|earphone|speaker|soundbar)\b/i.test(qLower);
-      const isFootwearQuery = /\b(shoe|sneaker|footwear|boot|sandal|loafer)\b/i.test(qLower);
-
-      const scored = [];
-      for (const p of candidates) {
-        const pTitle = (p.title || '').toLowerCase();
-        const pDesc = (p.description || '').toLowerCase();
-        const pBrand = (p.brand || '').toLowerCase();
-        const pCat = (p.category || '').toLowerCase();
-        const pTags = (p.tags || []).join(' ').toLowerCase();
-
-        // 1. Strict category exclusion: prevent mobile cases, bedsheets, or apparel from polluting kitchen/tech queries
-        if (isKitchenQuery && (pCat.includes('smartphone') || pCat.includes('fashion') || pCat.includes('apparel'))) {
-          continue;
-        }
-        if (isLaptopQuery && (pCat.includes('smartphone') || pCat.includes('fashion') || pCat.includes('home'))) {
-          continue;
-        }
-        if (isAudioQuery && (pCat.includes('smartphone') || pCat.includes('fashion') || pCat.includes('home'))) {
-          continue;
-        }
-        if (isFootwearQuery && !pCat.includes('fashion') && !pCat.includes('apparel') && !pTitle.includes('shoe')) {
-          continue;
-        }
-
-        // 2. Whole-word term matching
-        let titleMatch = 0;
-        let otherMatch = 0;
-
-        for (const reg of termRegexes) {
-          if (reg.test(pTitle)) titleMatch++;
-          else if (reg.test(pBrand) || reg.test(pTags) || reg.test(pCat) || reg.test(pDesc)) otherMatch++;
-        }
-
-        // 3. Dense Vector Semantic Similarity
-        const pVec = p.embedding;
-        const sim = pVec && pVec.length === 64 ? cosineSimilarity(queryEmbedding, pVec) : 0;
-
-        // 4. Score calculation: title matches dominate, followed by tags/category and cosine similarity
-        if (titleMatch > 0 || otherMatch > 0 || sim >= 0.72) {
-          const score = (titleMatch * 3.5) + (otherMatch * 1.5) + (sim * 1.5);
-          scored.push({ product: p, score, titleMatch });
-        }
-      }
-
-      // Sort
-      if (sort === 'price-asc') {
-        scored.sort((a, b) => a.product.price - b.product.price);
-      } else if (sort === 'price-desc') {
-        scored.sort((a, b) => b.product.price - a.product.price);
-      } else if (sort === 'rating') {
-        scored.sort((a, b) => b.product.rating - a.product.rating);
-      } else if (sort === 'newest') {
-        scored.sort((a, b) => new Date(b.product.createdAt) - new Date(a.product.createdAt));
-      } else if (sort === 'oldest') {
-        scored.sort((a, b) => new Date(a.product.createdAt) - new Date(b.product.createdAt));
+      if (!isValidShoppingQuery(qClean)) {
+        products = [];
+        total = 0;
       } else {
-        // Semantic Match: Best title matches and highest semantic score first
-        scored.sort((a, b) => b.score - a.score);
-      }
+        const tokens = extractQueryTokens(qClean);
+        const compactQuery = qClean.toLowerCase().replace(/\s+/g, '');
+        const queryEmbedding = await generateEmbedding(qClean);
 
-      products = scored.map((s) => s.product);
-      total = products.length;
+        const allInFilter = await Product.find(filter).select('+embedding').lean();
 
-      // Dynamic catalog expansion via OpenRouter when semantic search yields 0 results
-      if (products.length === 0 && process.env.OPENROUTER_API_KEY) {
-        try {
-          const generated = await generateProductsForQuery(qClean, 4);
-          if (generated && generated.length > 0) {
-            products = generated;
-            total = generated.length;
+        // Step 1: Gather pre-candidates matching tokens or compound word in title/brand/tags/category
+        const preCandidates = [];
+        for (const p of allInFilter) {
+          const title = String(p.title || '');
+          const meta = `${title} ${p.brand || ''} ${p.category || ''} ${(p.tags || []).join(' ')}`;
+          const compactMeta = meta.toLowerCase().replace(/\s+/g, '');
+
+          let lexicalScore = 0;
+          if (compactQuery.length >= 4 && compactMeta.includes(compactQuery)) {
+            lexicalScore += 8;
           }
-        } catch (err) {
-          console.warn(`[OpenRouter Catalog Auto-Fetch] Error: ${err.message}`);
+          for (const t of tokens) {
+            const esc = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const reg = new RegExp(`\\b${esc}(s|es)?\\b`, 'i');
+            if (reg.test(title)) lexicalScore += 4;
+            else if (reg.test(meta)) lexicalScore += 1.5;
+          }
+
+          if (lexicalScore > 0) {
+            const sim = p.embedding?.length === 64 ? cosineSimilarity(queryEmbedding, p.embedding) : 0;
+            preCandidates.push({ product: p, score: lexicalScore + sim });
+          }
         }
+
+        preCandidates.sort((a, b) => b.score - a.score);
+        let candidateSlice = deduplicateProducts(
+          preCandidates.map((c) => c.product),
+          { maxPerCategoryVariant: 5 }
+        ).slice(0, 40);
+
+        // Step 2: Dynamic AI Semantic Judge disambiguates intent & validates real product query
+        let judgment = await judgeSearchCandidates(qClean, candidateSlice);
+
+        if (!judgment.isValidProductIntent) {
+          products = [];
+        } else {
+          let matchedMap = new Map(candidateSlice.map((p) => [String(p._id), p]));
+          let matched = judgment.matchingIds.map((id) => matchedMap.get(id)).filter(Boolean);
+
+          // Step 3: Expand catalog dynamically via OpenRouter if valid query has < 4 true matches
+          if (
+            matched.length < 4 &&
+            (judgment.shouldExpandCatalog || matched.length < 2) &&
+            !category.trim() &&
+            process.env.OPENROUTER_API_KEY
+          ) {
+            try {
+              const generated = await generateProductsForQuery(qClean, 5, {
+                contextHint: judgment.expansionHint || '',
+                skipTokenCheck: Boolean(judgment.expansionHint),
+              });
+              if (generated && generated.length > 0) {
+                const plainGenerated = generated.map((g) => (g.toObject ? g.toObject() : g));
+                const combinedPool = deduplicateProducts([...matched, ...plainGenerated, ...candidateSlice], {
+                  maxPerCategoryVariant: 5,
+                }).slice(0, 40);
+                judgment = await judgeSearchCandidates(qClean, combinedPool);
+                matchedMap = new Map(combinedPool.map((p) => [String(p._id), p]));
+                const judgedMatched = judgment.isValidProductIntent
+                  ? judgment.matchingIds.map((id) => matchedMap.get(id)).filter(Boolean)
+                  : [];
+                matched = judgedMatched.length >= matched.length
+                  ? judgedMatched
+                  : deduplicateProducts([...matched, ...plainGenerated], { maxPerCategoryVariant: 5 });
+              }
+            } catch (err) {
+              console.warn(`[OpenRouter Catalog Auto-Fetch] Error: ${err.message}`);
+            }
+          }
+
+          products = deduplicateProducts(matched, { maxPerCategoryVariant: 4 });
+
+          if (sort === 'price-asc') {
+            products.sort((a, b) => a.price - b.price);
+          } else if (sort === 'price-desc') {
+            products.sort((a, b) => b.price - a.price);
+          } else if (sort === 'rating') {
+            products.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+          } else if (sort === 'newest') {
+            products.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+          } else if (sort === 'oldest') {
+            products.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+          }
+        }
+
+        total = products.length;
       }
     } else {
-      // Standard browsing / category filter - Oldest products first (chronological date added)
+      // Standard browsing / category filter
       let sortOptions = { createdAt: 1 };
       if (sort === 'oldest') sortOptions = { createdAt: 1 };
       if (sort === 'newest') sortOptions = { createdAt: -1 };
@@ -152,14 +172,27 @@ router.get('/', optionalAuth, async (req, res, next) => {
       if (sort === 'price-desc') sortOptions = { price: -1 };
       if (sort === 'rating') sortOptions = { rating: -1, numReviews: -1 };
 
-      products = await Product.find(filter).sort(sortOptions);
-      total = await Product.countDocuments(filter);
+      const allMatched = await Product.find(filter).sort(sortOptions).lean();
+      products = allMatched;
+      total = allMatched.length;
+    }
+
+    // Optional pagination support without breaking full-catalog callers
+    const pageNum = Math.max(1, Number(page) || 1);
+    const limitNum = Number(limit) > 0 ? Math.min(100, Number(limit)) : null;
+    let paginatedProducts = products;
+    if (limitNum) {
+      const start = (pageNum - 1) * limitNum;
+      paginatedProducts = products.slice(start, start + limitNum);
     }
 
     res.json({
-      products,
+      products: paginatedProducts,
       total,
-      count: products.length,
+      count: paginatedProducts.length,
+      page: pageNum,
+      pages: limitNum ? Math.max(1, Math.ceil(total / limitNum)) : 1,
+      hasMore: limitNum ? pageNum * limitNum < total : false,
       isSemanticSearch: Boolean(search.trim()),
     });
   } catch (error) {
@@ -231,11 +264,6 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
       return res.status(404).json({ message: 'Product not found' });
     }
 
-    // Record view in recommendation engine (Feature 4)
-    if (req.user) {
-      recordProductView(req.user._id, product._id);
-    }
-
     const related = await Product.find({
       category: product.category,
       _id: { $ne: product._id },
@@ -288,6 +316,7 @@ router.post('/', protect, adminOnly, upload.single('image'), async (req, res, ne
       tags: tags ? (Array.isArray(tags) ? tags : String(tags).split(',').map((t) => t.trim())) : [],
       embedding,
     });
+    bumpCatalogVersion();
 
     res.status(201).json({
       message: 'Product created successfully by Administrator',
@@ -333,6 +362,7 @@ router.put('/:id', protect, adminOnly, upload.single('image'), async (req, res, 
     product.embedding = await generateEmbedding(`${product.title} ${product.brand} ${product.category} ${product.description}`);
 
     const updatedProduct = await product.save();
+    bumpCatalogVersion();
 
     res.json({
       message: 'Product updated successfully by Administrator',
@@ -383,6 +413,7 @@ router.delete('/:id', protect, adminOnly, async (req, res, next) => {
     if (!product) {
       return res.status(404).json({ message: 'Product not found' });
     }
+    bumpCatalogVersion();
 
     res.json({
       message: 'Product removed from catalog successfully by Administrator',

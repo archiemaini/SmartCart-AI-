@@ -11,38 +11,14 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import Product from '../models/Product.js';
 import { generateEmbedding } from './ragService.js';
+import { classifyProduct } from './catalogClassifier.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Category standardizer for Indian retail storefront
-function normalizeCategory(rawCat) {
-  const cat = String(rawCat || '').toLowerCase();
-  if (cat.includes('laptop') || cat.includes('macbook') || cat.includes('computer') || cat.includes('pc') || cat.includes('tablet')) {
-    return 'Computers & Accessories';
-  }
-  if (cat.includes('smartphone') || cat.includes('phone') || cat.includes('mobile')) {
-    return 'Smartphones & Tablets';
-  }
-  if (cat.includes('audio') || cat.includes('headphone') || cat.includes('earbud') || cat.includes('speaker') || cat.includes('wearable') || cat.includes('smartwatch')) {
-    return 'Audio & Wearables';
-  }
-  if (cat.includes('game') || cat.includes('gaming') || cat.includes('console')) {
-    return 'Gaming & Accessories';
-  }
-  if (cat.includes('tv') || cat.includes('camera') || cat.includes('electronic')) {
-    return 'Electronics';
-  }
-  if (cat.includes('beauty') || cat.includes('fragrance') || cat.includes('skin') || cat.includes('health')) {
-    return 'Health & Personal Care';
-  }
-  if (cat.includes('kitchen') || cat.includes('grocer') || cat.includes('home-dec') || cat.includes('furniture') || cat.includes('appliance')) {
-    return 'Home & Kitchen';
-  }
-  if (cat.includes('shirt') || cat.includes('dress') || cat.includes('shoe') || cat.includes('watch') || cat.includes('jewel') || cat.includes('bag') || cat.includes('apparel') || cat.includes('clothing')) {
-    return 'Fashion & Apparel';
-  }
-  return 'Electronics';
+function normalizeCategory(rawCat, product = {}) {
+  return classifyProduct({ ...product, category: rawCat }).category;
 }
 
 /**
@@ -305,11 +281,12 @@ export async function fetchExternalRealProducts() {
     allProducts.push(p);
   }
 
-  // 2. Add Amazon Berkeley Objects dataset products
+  // 2. Add Amazon Berkeley Objects dataset products with clean semantic categorization
   for (const p of aboProducts) {
     if (!titlesSeen.has(p.title.toLowerCase())) {
       titlesSeen.add(p.title.toLowerCase());
-      allProducts.push(p);
+      const cleanCategory = normalizeCategory(p.category, p);
+      allProducts.push({ ...p, category: cleanCategory });
     }
   }
 

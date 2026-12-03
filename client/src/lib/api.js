@@ -95,9 +95,9 @@ export const api = {
   // ── AI RAG Shopping Assistant (Feature 3) ──
   chat: (message, history = []) => request('/chat', { method: 'POST', body: { message, history } }),
 
-  // ── Personalized Recommendations (Feature 4) ──
+  // ── Cart-Only Personalized Recommendations (Feature 4) ──
   getRecommendations: () => request('/recommendations', { auth: true }),
-  trackActivity: (payload) => request('/recommendations/track', { method: 'POST', body: payload, auth: true }),
+  getCartRecommendations: (items) => request('/recommendations', { method: 'POST', body: { items }, auth: true }),
 
   // ── Orders & Inventory ──
   createOrder: (payload) => request('/orders', { method: 'POST', body: payload, auth: true }),

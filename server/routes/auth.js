@@ -451,17 +451,19 @@ router.get('/addresses', protect, async (req, res) => {
 router.post('/addresses', protect, async (req, res, next) => {
   try {
     const { fullName, mobileNumber, houseNo, street, city, state, pinCode, isDefault } = req.body;
+    const cleanMobile = String(mobileNumber || '').replace(/^\+?91[\s-]?/, '').replace(/[\s-]/g, '').trim();
+    const cleanPin = String(pinCode || '').replace(/\s/g, '').trim();
 
     // Field Validation (Feature 7)
     if (!fullName?.trim()) return res.status(400).json({ message: 'Full name is required' });
-    if (!mobileNumber?.trim() || !/^[6-9]\d{9}$/.test(mobileNumber.trim())) {
-      return res.status(400).json({ message: 'Please enter a valid 10-digit Indian mobile number' });
+    if (!cleanMobile || !/^[6-9]\d{9}$/.test(cleanMobile)) {
+      return res.status(400).json({ message: 'Please enter a valid 10-digit Indian mobile number starting with 6-9' });
     }
     if (!houseNo?.trim()) return res.status(400).json({ message: 'House / Flat number is required' });
     if (!street?.trim()) return res.status(400).json({ message: 'Street / Locality is required' });
     if (!city?.trim()) return res.status(400).json({ message: 'City is required' });
     if (!state?.trim()) return res.status(400).json({ message: 'State is required' });
-    if (!pinCode?.trim() || !/^\d{6}$/.test(pinCode.trim())) {
+    if (!cleanPin || !/^\d{6}$/.test(cleanPin)) {
       return res.status(400).json({ message: 'Please enter a valid 6-digit PIN code' });
     }
 
@@ -477,12 +479,12 @@ router.post('/addresses', protect, async (req, res, next) => {
 
     user.addresses.push({
       fullName: fullName.trim(),
-      mobileNumber: mobileNumber.trim(),
+      mobileNumber: cleanMobile,
       houseNo: houseNo.trim(),
       street: street.trim(),
       city: city.trim(),
       state: state.trim(),
-      pinCode: pinCode.trim(),
+      pinCode: cleanPin,
       isDefault: shouldBeDefault,
     });
 
@@ -582,16 +584,18 @@ router.put('/cart', protect, async (req, res, next) => {
   try {
     const { items = [] } = req.body;
     const user = await User.findById(req.user._id);
-    user.cart = items.map((i) => ({
-      product: i._id || i.product,
-      title: i.title,
-      image: i.image,
-      price: i.price,
-      qty: i.qty || 1,
-      brand: i.brand || 'Generic',
-      category: i.category || 'General',
-      countInStock: i.countInStock ?? 99,
-    }));
+    user.cart = (Array.isArray(items) ? items : [])
+      .filter((i) => i && (i._id || i.product))
+      .map((i) => ({
+        product: i._id || i.product,
+        title: i.title,
+        image: i.image,
+        price: Number(i.price) || 0,
+        qty: Math.max(1, Math.min(5, Number(i.qty) || 1)),
+        brand: i.brand || 'Generic',
+        category: i.category || 'General',
+        countInStock: i.countInStock ?? 99,
+      }));
     await user.save();
     res.json({ message: 'Cart synced successfully', cart: user.cart });
   } catch (error) {

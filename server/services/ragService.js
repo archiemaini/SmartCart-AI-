@@ -11,23 +11,23 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 import Product from '../models/Product.js';
 import { callOpenRouter, generateProductsForQuery } from './openRouterService.js';
 
-// Vector dimension for semantic embeddings
+// Vector dimension for dynamic subword semantic embeddings
 const EMBEDDING_DIM = 64;
 
-// Key retail semantic anchors for dense vector mapping
-const SEMANTIC_KEYWORDS = [
-  'laptop', 'notebook', 'macbook', 'computer', 'pc', 'desktop', 'processor', 'intel', 'ryzen', 'ssd', 'ram',
-  'smartphone', 'phone', 'mobile', 'android', 'iphone', 'pixel', 'galaxy', 'camera', 'lens', 'megapixels', 'ois',
-  'headphone', 'earbud', 'audio', 'sound', 'music', 'bass', 'anc', 'noise', 'surround', 'mic', 'gaming', 'esports',
-  'console', 'ps5', 'xbox', 'fast', 'battery', 'charge', 'display', 'screen', 'oled', 'fhd', 'lightweight',
-  'budget', 'cheap', 'premium', 'under', 'price', 'deal', 'fashion', 'apparel', 'shirt', 'dress', 'shoes',
-  'watch', 'kitchen', 'home', 'appliances', 'beauty', 'skincare', 'perfume', 'health', 'personal'
-];
+let catalogVersion = 1;
+export function getCatalogVersion() {
+  return catalogVersion;
+}
+export function bumpCatalogVersion() {
+  catalogVersion += 1;
+  return catalogVersion;
+}
 
 /**
  * Generate a normalized dense semantic embedding vector for a piece of text.
- * When GEMINI_API_KEY is available, can call Gemini embedding-004;
- * Otherwise uses a deterministic high-dimensional subword semantic vectorizer.
+ * When GEMINI_API_KEY is available, calls Gemini text-embedding-004;
+ * Otherwise uses a dynamic token + bigram + character n-gram vectorizer
+ * with zero hardcoded domain keyword lists.
  */
 export async function generateEmbedding(text = '') {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -41,40 +41,45 @@ export async function generateEmbedding(text = '') {
         return normalizeVector(result.embedding.values.slice(0, EMBEDDING_DIM));
       }
     } catch (err) {
-      console.warn(`[RAG] Gemini Embedding API warning (${err.message}). Using semantic dense vectorizer.`);
+      console.warn(`[RAG] Gemini Embedding API warning (${err.message}). Using dynamic n-gram vectorizer.`);
     }
   }
 
-  // Fast, deterministic semantic dense vector embedding
   return createSemanticVector(text);
 }
 
+function hashToBucket(str, seed = 0) {
+  let hash = 2166136261 ^ seed;
+  for (let i = 0; i < str.length; i++) {
+    hash ^= str.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return Math.abs(hash) % EMBEDDING_DIM;
+}
+
 /**
- * Create a normalized dense float vector from text based on term frequency
- * and character n-gram hashing
+ * Create a normalized dense float vector from arbitrary text using
+ * dynamic word unigrams, word bigrams, and character trigrams (no hardcoded keyword lists)
  */
 function createSemanticVector(text) {
   const vec = new Float64Array(EMBEDDING_DIM);
   const normalized = String(text || '').toLowerCase();
-  const tokens = normalized.match(/\b[a-z0-9_]{2,}\b/g) || [];
+  const tokens = normalized.match(/\b[a-z0-9]{2,}\b/g) || [];
 
-  // 1. Keyword semantic projections
-  SEMANTIC_KEYWORDS.forEach((kw, idx) => {
-    const dim = idx % EMBEDDING_DIM;
-    if (normalized.includes(kw)) {
-      vec[dim] += 2.5;
-    }
-  });
-
-  // 2. Token hash projections
+  // 1. Word unigram projections (highest weight)
   for (const token of tokens) {
-    let hash = 0;
-    for (let i = 0; i < token.length; i++) {
-      hash = (hash << 5) - hash + token.charCodeAt(i);
-      hash |= 0;
+    vec[hashToBucket(token, 11)] += 2.0;
+    // Character 3-grams handle compound words & morphological variants dynamically
+    if (token.length >= 4) {
+      for (let i = 0; i <= token.length - 3; i++) {
+        vec[hashToBucket(token.slice(i, i + 3), 37)] += 0.35;
+      }
     }
-    const dim = Math.abs(hash) % EMBEDDING_DIM;
-    vec[dim] += 1.0;
+  }
+
+  // 2. Word bigram projections for phrase semantics ("knee cap", "laptop bag", "running shoes")
+  for (let i = 0; i < tokens.length - 1; i++) {
+    vec[hashToBucket(`${tokens[i]}_${tokens[i + 1]}`, 73)] += 2.5;
   }
 
   return normalizeVector(Array.from(vec));
@@ -147,39 +152,25 @@ export async function retrieveProductsRAG(queryText, limit = 4) {
     filter.price = { $lte: maxPrice };
   }
 
-  // Extract core search intent nouns, removing common filler stopwords
+  // Dynamic query token extraction without hardcoded category keyword branches
   const STOPWORDS = new Set([
     'suggest', 'show', 'find', 'best', 'good', 'cheap', 'budget', 'under', 'below', 'less', 'than',
     'within', 'around', 'price', 'product', 'products', 'item', 'items', 'with', 'for', 'the', 'and',
-    'a', 'an', 'in', 'on', 'at', 'to', 'of', 'me', 'some', 'give', 'can', 'you', 'i', 'want', 'need', 'buy', 'looking'
+    'a', 'an', 'in', 'on', 'at', 'to', 'of', 'me', 'some', 'give', 'can', 'you', 'i', 'want', 'need', 'buy', 'looking', 'rs', 'inr'
   ]);
-  const contentWords = qLower.replace(/[^\w\s]/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !STOPWORDS.has(w) && !/^\d+k?$/.test(w));
+  const contentWords = qLower
+    .replace(/[^\w\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 2 && !STOPWORDS.has(w) && !/^\d+k?$/.test(w));
 
-  // Pre-filter keywords if user explicitly specified core domain nouns
-  const keywords = [];
-  if (qLower.includes('laptop') || qLower.includes('notebook')) {
-    keywords.push({ title: /laptop|notebook|macbook|ideapad|vivobook/i }, { category: 'Computers & Accessories' }, { tags: 'laptop' });
-  } else if (qLower.includes('phone') || qLower.includes('smartphone') || qLower.includes('mobile')) {
-    keywords.push({ title: /phone|pixel|galaxy|oneplus/i }, { category: 'Smartphones & Tablets' }, { tags: 'smartphone' });
-  } else if (qLower.includes('headphone') || qLower.includes('earbud') || qLower.includes('audio') || qLower.includes('headset')) {
-    keywords.push({ title: /headphone|headset|earbud|audio|wh-1000xm|blackshark|cloud/i }, { category: { $in: ['Audio & Wearables', 'Gaming & Accessories'] } });
-  } else if (qLower.includes('keyboard')) {
-    keywords.push({ title: /keyboard/i }, { category: /keyboard/i }, { tags: 'keyboard' });
-  } else if (qLower.includes('drone')) {
-    keywords.push({ title: /drone/i }, { category: /drone/i }, { tags: 'drone' });
-  } else if (qLower.includes('watch') || qLower.includes('smartwatch')) {
-    keywords.push({ title: /watch/i }, { category: /watch/i }, { tags: 'watch' });
-  } else if (qLower.includes('cooker') || qLower.includes('pan') || qLower.includes('pot')) {
-    keywords.push({ title: /cooker|pan|pot|cookware/i }, { category: /kitchen/i });
-  } else if (contentWords.length > 0) {
-    // English noun phrase head noun is typically the final content word
-    const headNoun = contentWords[contentWords.length - 1];
-    const headRegex = new RegExp(headNoun, 'i');
-    keywords.push({ title: headRegex }, { category: headRegex }, { tags: headRegex });
-  }
-
-  if (keywords.length > 0) {
-    filter.$or = keywords;
+  if (contentWords.length > 0) {
+    const wordRegexes = contentWords.map((w) => new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'));
+    filter.$or = [
+      { title: { $in: wordRegexes } },
+      { category: { $in: wordRegexes } },
+      { brand: { $in: wordRegexes } },
+      { tags: { $in: wordRegexes } },
+    ];
   }
 
   // Fetch candidates from MongoDB
@@ -192,26 +183,27 @@ export async function retrieveProductsRAG(queryText, limit = 4) {
     return [];
   }
 
-  // Compute Cosine Similarity for each candidate
+  // Compute dynamic Cosine Similarity + whole-word metadata match score
   const scored = candidates.map((p) => {
-    let pVec = p.embedding;
-    if (!pVec || pVec.length !== EMBEDDING_DIM) {
-      pVec = createSemanticVector(`${p.title} ${p.brand} ${p.category} ${p.description} ${(p.tags || []).join(' ')}`);
-    }
+    const pVec =
+      p.embedding && p.embedding.length === EMBEDDING_DIM
+        ? p.embedding
+        : createSemanticVector(`${p.title} ${p.brand} ${p.category} ${p.description} ${(p.tags || []).join(' ')}`);
 
     const similarity = cosineSimilarity(queryEmbedding, pVec);
 
-    // Boost products matching high ratings & keywords
-    let boost = 0;
-    const qLower = queryText.toLowerCase();
-    if (qLower.includes('laptop') && p.category === 'Computers & Accessories') boost += 0.25;
-    if (qLower.includes('camera') && (p.title.toLowerCase().includes('camera') || p.description.toLowerCase().includes('camera') || p.category === 'Smartphones & Tablets')) boost += 0.25;
-    if (qLower.includes('gaming') && ((p.tags || []).includes('gaming') || p.category === 'Gaming & Accessories' || p.title.toLowerCase().includes('gaming'))) boost += 0.3;
-    if (qLower.includes('headphone') && (p.category === 'Audio & Wearables' || p.category === 'Gaming & Accessories')) boost += 0.25;
+    let termBoost = 0;
+    const titleLower = (p.title || '').toLowerCase();
+    const metaLower = `${p.brand || ''} ${p.category || ''} ${(p.tags || []).join(' ')}`.toLowerCase();
+    for (const w of contentWords) {
+      const reg = new RegExp(`\\b${w}(s|es)?\\b`, 'i');
+      if (reg.test(titleLower)) termBoost += 0.35;
+      else if (reg.test(metaLower)) termBoost += 0.15;
+    }
 
     return {
       product: p,
-      score: similarity + boost,
+      score: similarity + termBoost + (p.rating ? p.rating * 0.03 : 0),
     };
   });
 
@@ -397,25 +389,18 @@ Instructions:
     }
   }
 
-  // Local RAG Reasoning Engine (if Gemini is not configured or failed)
+  // Generic data-driven fallback if external LLMs did not produce a reply
   if (!reply) {
     if (retrievedProducts.length > 0) {
-      const p1 = retrievedProducts[0];
-      const qLower = query.toLowerCase();
-
-      if (qLower.includes('laptop') && maxPrice) {
-        reply = `I searched our verified catalog and found top-rated **laptops within your budget under ₹${maxPrice.toLocaleString('en-IN')}**:\n\n• **${p1.title}**: Outstanding value at **₹${p1.price.toLocaleString('en-IN')}** with ⭐ ${p1.rating}/5 rating.\n• Highly recommended with fast performance and reliable battery life.`;
-      } else if (qLower.includes('camera') || qLower.includes('phone') || qLower.includes('smartphone')) {
-        reply = `Here are our best-selling smartphones equipped with **high-resolution pro-grade cameras**:\n\n• **${p1.title}** (₹${p1.price.toLocaleString('en-IN')}): Exceptional sensor with stellar low-light night mode and portrait photography.`;
-      } else if (qLower.includes('gaming') || qLower.includes('headphone')) {
-        reply = `For competitive gaming and immersive spatial audio, here are our **top gaming headsets**:\n\n• **${p1.title}** (₹${p1.price.toLocaleString('en-IN')}): Features positional surround sound, low latency, and crystal-clear noise-canceling microphone.`;
-      } else if (maxPrice) {
-        reply = `Here are the top-rated items from our collection under **₹${maxPrice.toLocaleString('en-IN')}**:\n\n• **${p1.title}** - ₹${p1.price.toLocaleString('en-IN')} (⭐ ${p1.rating}/5)`;
-      } else {
-        reply = `Based on your request, here are top matches from our store collection:\n\n• **${p1.title}** (₹${p1.price.toLocaleString('en-IN')}) - highly rated by verified buyers.`;
-      }
+      const topSummary = retrievedProducts
+        .slice(0, 3)
+        .map((p) => `• **${p.title}** (${p.category}) — **₹${Number(p.price || 0).toLocaleString('en-IN')}** (⭐ ${p.rating || 4.5}/5)`)
+        .join('\n');
+      reply = maxPrice
+        ? `Here are top matching products under **₹${maxPrice.toLocaleString('en-IN')}** from our store catalog:\n\n${topSummary}`
+        : `Here are the top matching products from our store catalog:\n\n${topSummary}`;
     } else {
-      reply = `I couldn't find exact matches for "${query}". Try searching for popular categories like:\n• *"Show me laptops under ₹50,000"*\n• *"Suggest a good smartphone with a decent camera"*\n• *"Find the best headphones for gaming"*\n• *"Compare these two products"*`;
+      reply = `I couldn't find matching products for "${query}" in our catalog right now. Try describing the exact product type or budget you're looking for.`;
     }
   }
 

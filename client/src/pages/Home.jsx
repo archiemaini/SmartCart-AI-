@@ -7,6 +7,8 @@ import { useEffect, useState, useMemo } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { SlidersHorizontal, PlusCircle, X, Sparkles, AlertCircle, RefreshCw, CheckSquare, Square, RotateCcw, Compass, ArrowRight } from 'lucide-react';
 import { api } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
 import ProductCard from '../components/ProductCard';
 
 const SORT_OPTIONS = [
@@ -29,6 +31,8 @@ const PRICE_PRESETS = [
 export default function Home() {
   const [searchParams, setSearchParams] = useSearchParams();
   const search = searchParams.get('search') || '';
+  const { user, isAuthenticated, loading: authLoading } = useAuth();
+  const { items: cartItems, syncVersion, isSyncing } = useCart();
 
   // State Management (Sessions 46-47)
   const [products, setProducts] = useState([]);
@@ -58,22 +62,25 @@ export default function Home() {
     }
   };
 
-  // Fetch recommendations for the personalized section (Feature 4: Cart + Searches + Affinity)
+  // Fetch recommendations strictly from items currently in the user's cart
   const fetchRecommendations = async () => {
     try {
-      const recRes = await api.getRecommendations();
-      if (recRes?.cartRecommendations?.products?.length > 0) {
-        setRecommendations(recRes.cartRecommendations.products.slice(0, 4));
-        setRecMeta({ type: 'cart', label: `Matching items in your cart (${recRes.cartRecommendations.category})` });
-      } else if (recRes?.searchRecommendations?.products?.length > 0) {
-        setRecommendations(recRes.searchRecommendations.products.slice(0, 4));
-        setRecMeta({ type: 'search', label: `Based on your recent search for "${recRes.searchRecommendations.query}"` });
-      } else if (recRes?.topPicks?.length > 0) {
+      const recRes = isAuthenticated
+        ? await api.getRecommendations()
+        : await api.getCartRecommendations(cartItems);
+      if (recRes?.hasCartItems && recRes?.topPicks?.length > 0) {
         setRecommendations(recRes.topPicks.slice(0, 4));
-        setRecMeta({ type: 'picks', label: 'Curated based on your interests and top categories' });
+        setRecMeta({
+          type: 'cart',
+          label: `Curated exclusively from ${recRes.cartSummary?.length || 1} product(s) in your cart`,
+        });
+      } else {
+        setRecommendations([]);
+        setRecMeta(null);
       }
     } catch {
-      // ignore
+      setRecommendations([]);
+      setRecMeta(null);
     }
   };
 
@@ -101,8 +108,14 @@ export default function Home() {
 
   useEffect(() => {
     fetchFilterMeta();
-    fetchRecommendations();
   }, []);
+
+  const cartSignature = cartItems.map((i) => `${i._id}:${i.qty}`).join('|');
+
+  useEffect(() => {
+    if (authLoading || isSyncing) return;
+    fetchRecommendations();
+  }, [user?._id, isAuthenticated, cartSignature, syncVersion, authLoading, isSyncing]);
 
   useEffect(() => {
     fetchProducts();
@@ -201,13 +214,8 @@ export default function Home() {
                       Cart Match
                     </span>
                   )}
-                  {recMeta?.type === 'search' && (
-                    <span className="rounded-full bg-teal-100 px-2 py-0.5 text-[10px] font-bold text-teal-800">
-                      Search Signal
-                    </span>
-                  )}
                 </div>
-                <p className="text-xs text-neutral-500">{recMeta?.label || 'Based on your cart, search history, and preferences'}</p>
+                <p className="text-xs text-neutral-500">{recMeta?.label || 'Curated exclusively from the products in your cart'}</p>
               </div>
             </div>
             <Link
