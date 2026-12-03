@@ -37,6 +37,7 @@ export default function Recommendations() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [selectedCategory, setSelectedCategory] = useState('All');
   const requestSeqRef = useRef(0);
 
   const fetchRecommendations = useCallback(async () => {
@@ -76,8 +77,14 @@ export default function Recommendations() {
     cartSummary = [],
     topPicks = [],
     complementaryGroups = [],
+    categoryGroups = [],
   } = data || {};
   const hasAnySignal = hasCartItems || hasSearchSignals;
+  const availableCategories = categoryGroups.length > 0 ? categoryGroups.map((g) => g.category) : cartCategories;
+  const visibleCategoryGroups =
+    selectedCategory === 'All'
+      ? categoryGroups
+      : categoryGroups.filter((g) => g.category === selectedCategory);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 space-y-10">
@@ -98,19 +105,36 @@ export default function Recommendations() {
                 : 'Curated from your cart items and a portion of your recent searches to discover what matches your interests.'}
           </p>
 
-          {/* Active Cart / Search Signals Summary */}
-          {hasAnySignal && cartCategories.length > 0 && (
+          {/* Active Cart / Search Signals Summary + Category Filter */}
+          {hasAnySignal && availableCategories.length > 0 && (
             <div className="mt-5 flex flex-wrap items-center gap-2 pt-4 border-t border-emerald-800/80 text-xs">
               <span className="text-emerald-200 font-medium">
-                {hasCartItems ? 'Active Cart Interests:' : 'Recent Search Interests:'}
+                {hasCartItems ? 'Active Cart Interests:' : 'Searched Categories:'}
               </span>
-              {cartCategories.map((cat) => (
-                <span
+              <button
+                type="button"
+                onClick={() => setSelectedCategory('All')}
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                  selectedCategory === 'All'
+                    ? 'bg-white text-emerald-950 border-white'
+                    : 'bg-emerald-800/75 border-emerald-600/60 text-white hover:bg-emerald-700/80'
+                }`}
+              >
+                All Categories
+              </button>
+              {availableCategories.map((cat) => (
+                <button
+                  type="button"
                   key={cat}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-800/75 border border-emerald-600/60 text-white text-[11px] font-semibold"
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                    selectedCategory === cat
+                      ? 'bg-white text-emerald-950 border-white'
+                      : 'bg-emerald-800/75 border-emerald-600/60 text-white hover:bg-emerald-700/80'
+                  }`}
                 >
                   {cat}
-                </span>
+                </button>
               ))}
               <span className="ml-auto text-emerald-200/90 text-[11px] font-medium">
                 {cartSummary.length} {hasCartItems ? (cartSummary.length === 1 ? 'product in cart' : 'products in cart') : 'recent search picks'}
@@ -238,6 +262,50 @@ export default function Recommendations() {
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
               {group.products.map((product) => (
                 <ProductCard key={`${group.id}-${product._id}`} product={product} />
+              ))}
+            </div>
+          </section>
+        ))}
+
+      {/* Category-Grouped Recommendations for Searched & Cart Products */}
+      {!loading &&
+        !authLoading &&
+        !isSyncing &&
+        !error &&
+        hasAnySignal &&
+        visibleCategoryGroups.map((cg) => (
+          <section key={`cat-${cg.category}`} className="space-y-4 pt-6 border-t border-neutral-200">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200/70">
+                  <Layers size={17} />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-lg font-bold text-neutral-900">{cg.category}</h2>
+                    <span className="rounded-full bg-neutral-100 px-2.5 py-0.5 text-[10px] font-bold text-neutral-700">
+                      {cg.products.length} {cg.products.length === 1 ? 'product' : 'products'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-neutral-500">
+                    Recommended items in {cg.category} based on your {hasCartItems ? 'cart' : 'searched products'}
+                  </p>
+                </div>
+              </div>
+              {selectedCategory !== 'All' && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory('All')}
+                  className="text-xs font-semibold text-emerald-700 hover:underline"
+                >
+                  Show all categories
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
+              {cg.products.map((product) => (
+                <ProductCard key={`cat-${cg.category}-${product._id}`} product={product} />
               ))}
             </div>
           </section>

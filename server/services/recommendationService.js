@@ -492,6 +492,49 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
     }
   }
 
+  // 6. Group recommended products by category (prioritizing searched/cart categories)
+  const categoryBucketMap = new Map();
+  const addToCategoryBucket = (prod) => {
+    if (!prod || !prod._id) return;
+    const cat = classifyProduct(prod).category || prod.category || 'General';
+    if (!categoryBucketMap.has(cat)) categoryBucketMap.set(cat, []);
+    const list = categoryBucketMap.get(cat);
+    const pid = String(prod._id);
+    if (!list.some((x) => String(x._id) === pid)) {
+      list.push(prod);
+    }
+  };
+
+  for (const p of topPicks) addToCategoryBucket(p);
+  for (const g of complementaryGroups) {
+    for (const p of g.products || []) addToCategoryBucket(p);
+  }
+  for (const p of shortlisted) addToCategoryBucket(p);
+
+  for (const cat of cartCategories) {
+    const existingList = categoryBucketMap.get(cat) || [];
+    if (existingList.length < 4) {
+      const extra = await Product.find({
+        category: cat,
+        _id: { $nin: Array.from(cartIds).filter((id) => /^[0-9a-fA-F]{24}$/.test(id)) },
+      })
+        .sort({ rating: -1, numReviews: -1 })
+        .limit(8)
+        .lean();
+      for (const ep of extra) addToCategoryBucket(ep);
+    }
+  }
+
+  const orderedCategoryNames = Array.from(
+    new Set([...cartCategories, ...Array.from(categoryBucketMap.keys())])
+  );
+  const categoryGroups = orderedCategoryNames
+    .map((cat) => ({
+      category: cat,
+      products: deduplicateProducts(categoryBucketMap.get(cat) || [], { maxPerCategoryVariant: 3 }).slice(0, 8),
+    }))
+    .filter((cg) => cg.products.length > 0);
+
   const responsePayload = {
     hasCartItems,
     hasSearchSignals,
@@ -508,6 +551,7 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
     cartCategories,
     topPicks,
     complementaryGroups,
+    categoryGroups,
   };
 
   cartRecResultCache.set(cartCacheKey, { value: responsePayload, expiresAt: Date.now() + 5 * 60 * 1000 });
