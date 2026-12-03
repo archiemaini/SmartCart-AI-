@@ -12,6 +12,7 @@ import User from '../models/User.js';
 import Product from '../models/Product.js';
 import { generateEmbedding, cosineSimilarity, getCatalogVersion } from './ragService.js';
 import { callOpenRouter, parseJSONFromLLM, generateProductsForQuery } from './openRouterService.js';
+import { searchAmazonAndPersist } from './amazonSearchService.js';
 import {
   classifyProduct,
   strictTokenMatch,
@@ -26,25 +27,48 @@ const inFlightRecs = new Map();
 export async function recordUserSearch(userId, query, matchedProducts = []) {
   if (!userId || !query || !String(query).trim()) return;
   const cleanQuery = String(query).trim().slice(0, 80);
-  const inferredCategory =
-    Array.isArray(matchedProducts) && matchedProducts[0]?.category
-      ? String(matchedProducts[0].category)
-      : '';
+  const matchedCategories = Array.from(
+    new Set(
+      (Array.isArray(matchedProducts) ? matchedProducts : [])
+        .map((p) => classifyProduct(p).category || p?.category)
+        .filter(Boolean)
+    )
+  );
+  const inferredCategory = matchedCategories[0] || '';
 
   try {
-    const user = await User.findById(userId).select('activity.searches');
+    const user = await User.findById(userId).select('activity.searches activity.exploredCategories');
     if (!user) return;
     const existing = Array.isArray(user.activity?.searches) ? user.activity.searches : [];
     const filtered = existing.filter(
       (s) => String(s.query || '').toLowerCase() !== cleanQuery.toLowerCase()
     );
-    const updated = [
+    const updatedSearches = [
       { query: cleanQuery, category: inferredCategory, timestamp: new Date() },
       ...filtered,
     ].slice(0, 5); // Store only a bounded portion (max 5 recent searches)
 
+    const existingCats = Array.isArray(user.activity?.exploredCategories)
+      ? user.activity.exploredCategories
+      : [];
+    const catMap = new Map(
+      existingCats.map((c) => [c.category, { category: c.category, count: c.count || 1, lastExplored: c.lastExplored || new Date() }])
+    );
+    for (const cat of matchedCategories) {
+      const prev = catMap.get(cat);
+      catMap.set(cat, {
+        category: cat,
+        count: (prev?.count || 0) + 1,
+        lastExplored: new Date(),
+      });
+    }
+    const updatedExplored = Array.from(catMap.values())
+      .sort((a, b) => new Date(b.lastExplored) - new Date(a.lastExplored))
+      .slice(0, 6);
+
     user.activity = user.activity || {};
-    user.activity.searches = updated;
+    user.activity.searches = updatedSearches;
+    user.activity.exploredCategories = updatedExplored;
     await user.save();
   } catch (err) {
     console.warn('[RecEngine] Failed to record bounded search:', err.message);
@@ -237,11 +261,20 @@ CRITICAL RULES:
 export async function getPersonalizedRecommendations(userId, guestCartItems = null, guestSearchItems = null) {
   let rawCart = [];
   let recentSearches = [];
+  let storedExploredCategories = [];
 
   if (userId) {
     const user = await User.findById(userId).populate('cart.product').lean();
     rawCart = Array.isArray(user?.cart) ? user.cart : [];
     recentSearches = Array.isArray(user?.activity?.searches) ? user.activity.searches.slice(0, 4) : [];
+    storedExploredCategories = Array.isArray(user?.activity?.exploredCategories)
+      ? user.activity.exploredCategories
+          .slice()
+          .sort((a, b) => new Date(b.lastExplored) - new Date(a.lastExplored))
+          .map((c) => c.category)
+          .filter(Boolean)
+          .slice(0, 5)
+      : [];
   } else if (Array.isArray(guestCartItems) && guestCartItems.length > 0) {
     rawCart = guestCartItems;
   }
@@ -331,8 +364,16 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
     };
   }
 
+  const storedSearchCategories = Array.from(
+    new Set([
+      ...recentSearches.map((s) => s.category).filter(Boolean),
+      ...storedExploredCategories,
+      ...searchSeedItems.map((s) => classifyProduct(s).category || s.category).filter(Boolean),
+    ])
+  ).slice(0, 5);
+
   const signalSource = hasCartItems ? 'cart' : 'search';
-  const cartCacheKey = `${signalSource}:${cartItems.map((i) => i._id || i.title).sort().join('|')}|v${getCatalogVersion()}`;
+  const cartCacheKey = `${signalSource}:${cartItems.map((i) => i._id || i.title).sort().join('|')}|cats:${storedSearchCategories.sort().join(',')}|v${getCatalogVersion()}`;
   const cachedResult = cartRecResultCache.get(cartCacheKey);
   if (cachedResult && cachedResult.expiresAt > Date.now()) {
     return {
@@ -387,8 +428,8 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
 
   let availableCatalog = filterOutCartAndDisallowed(allProducts);
 
-  // 3. Enrich up to 2 sparse complementary intents via OpenRouter when DB lacks enough variety
-  if (process.env.OPENROUTER_API_KEY && aiPlan.complementaryGroups.length > 0) {
+  // 3. Enrich up to 2 sparse complementary intents via Rainforest API (or OpenRouter fallback)
+  if (aiPlan.complementaryGroups.length > 0 && (process.env.RAINFOREST_API_KEY || process.env.OPENROUTER_API_KEY)) {
     const sparse = [];
     for (const g of aiPlan.complementaryGroups) {
       if (!g.searchQuery) continue;
@@ -402,10 +443,12 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
     if (sparse.length > 0) {
       await Promise.allSettled(
         sparse.map((g) =>
-          generateProductsForQuery(g.searchQuery, 3, {
-            contextHint: g.expansionHint || '',
-            skipTokenCheck: Boolean(g.expansionHint),
-          })
+          process.env.RAINFOREST_API_KEY
+            ? searchAmazonAndPersist(g.searchQuery, 6)
+            : generateProductsForQuery(g.searchQuery, 3, {
+                contextHint: g.expansionHint || '',
+                skipTokenCheck: Boolean(g.expansionHint),
+              })
         )
       );
       allProducts = await Product.find({
@@ -509,25 +552,36 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
   }
   for (const p of shortlisted) addToCategoryBucket(p);
 
-  const searchedCategories = Array.from(
-    new Set(
-      searchSeedItems
-        .map((s) => classifyProduct(s).category || s.category)
-        .filter(Boolean)
-    )
-  );
-  const allTargetCategories = Array.from(new Set([...cartCategories, ...searchedCategories]));
+  const allTargetCategories = Array.from(new Set([...cartCategories, ...storedSearchCategories])).slice(0, 5);
 
   for (const cat of allTargetCategories) {
-    const existingList = categoryBucketMap.get(cat) || [];
+    let existingList = categoryBucketMap.get(cat) || [];
     if (existingList.length < 4) {
-      const extra = await Product.find({
+      const excludeIds = Array.from(cartIds).filter((id) => /^[0-9a-fA-F]{24}$/.test(id));
+      let extra = await Product.find({
         category: cat,
-        _id: { $nin: Array.from(cartIds).filter((id) => /^[0-9a-fA-F]{24}$/.test(id)) },
+        _id: { $nin: excludeIds },
       })
         .sort({ rating: -1, numReviews: -1 })
         .limit(8)
         .lean();
+
+      // If category still has < 4 products in MongoDB, call Rainforest API for category-related products
+      if (extra.length < 4 && process.env.RAINFOREST_API_KEY) {
+        const catRes = await searchAmazonAndPersist(`${cat.replace('&', 'and')} best sellers`, 8);
+        if (catRes?.products?.length > 0) {
+          for (const cp of catRes.products) {
+            if (!excludeIds.includes(String(cp._id))) {
+              if (!categoryBucketMap.has(cat)) categoryBucketMap.set(cat, []);
+              const list = categoryBucketMap.get(cat);
+              if (!list.some((x) => String(x._id) === String(cp._id))) {
+                list.push(cp);
+              }
+            }
+          }
+        }
+      }
+
       for (const ep of extra) addToCategoryBucket(ep);
     }
   }
