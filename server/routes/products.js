@@ -223,7 +223,7 @@ router.get('/', optionalAuth, async (req, res, next) => {
     }
 
     if (search.trim() && req.user?._id && products.length > 0) {
-      recordUserSearch(req.user._id, search.trim(), products.slice(0, 2)).catch(() => {});
+      await recordUserSearch(req.user._id, search.trim(), products.slice(0, 2)).catch(() => {});
     }
 
     res.json({

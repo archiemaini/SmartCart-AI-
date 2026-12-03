@@ -247,38 +247,36 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
   }
 
   let searchSeedItems = [];
-  if (rawCart.length === 0) {
-    if (userId && recentSearches.length > 0) {
-      // Take only a small portion (up to 2 products per recent search, max 6 total)
-      const picked = [];
-      const seenIds = new Set();
-      for (const s of recentSearches) {
-        const q = String(s.query || '').trim();
-        if (!q) continue;
-        const esc = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const matches = await Product.find({
-          $or: [{ title: new RegExp(esc, 'i') }, { tags: new RegExp(esc, 'i') }],
-        })
-          .limit(2)
-          .lean();
-        for (const m of matches) {
-          const id = String(m._id);
-          if (!seenIds.has(id)) {
-            seenIds.add(id);
-            picked.push(m);
-          }
-          if (picked.length >= 6) break;
+  if (userId && recentSearches.length > 0) {
+    // Take only a small portion (up to 2 products per recent search, max 6 total)
+    const picked = [];
+    const seenIds = new Set();
+    for (const s of recentSearches) {
+      const q = String(s.query || '').trim();
+      if (!q) continue;
+      const esc = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const matches = await Product.find({
+        $or: [{ title: new RegExp(esc, 'i') }, { tags: new RegExp(esc, 'i') }],
+      })
+        .limit(2)
+        .lean();
+      for (const m of matches) {
+        const id = String(m._id);
+        if (!seenIds.has(id)) {
+          seenIds.add(id);
+          picked.push(m);
         }
         if (picked.length >= 6) break;
       }
-      searchSeedItems = picked;
-    } else if (!userId && Array.isArray(guestSearchItems) && guestSearchItems.length > 0) {
-      searchSeedItems = guestSearchItems.slice(0, 5);
+      if (picked.length >= 6) break;
     }
+    searchSeedItems = picked;
+  } else if (!userId && Array.isArray(guestSearchItems) && guestSearchItems.length > 0) {
+    searchSeedItems = guestSearchItems.slice(0, 5);
   }
 
   const hasCartItems = rawCart.length > 0;
-  const hasSearchSignals = !hasCartItems && searchSeedItems.length > 0;
+  const hasSearchSignals = searchSeedItems.length > 0;
   const activeSeeds = hasCartItems ? rawCart : searchSeedItems;
 
   if (activeSeeds.length === 0) {
@@ -511,7 +509,16 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
   }
   for (const p of shortlisted) addToCategoryBucket(p);
 
-  for (const cat of cartCategories) {
+  const searchedCategories = Array.from(
+    new Set(
+      searchSeedItems
+        .map((s) => classifyProduct(s).category || s.category)
+        .filter(Boolean)
+    )
+  );
+  const allTargetCategories = Array.from(new Set([...cartCategories, ...searchedCategories]));
+
+  for (const cat of allTargetCategories) {
     const existingList = categoryBucketMap.get(cat) || [];
     if (existingList.length < 4) {
       const extra = await Product.find({
@@ -526,7 +533,7 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
   }
 
   const orderedCategoryNames = Array.from(
-    new Set([...cartCategories, ...Array.from(categoryBucketMap.keys())])
+    new Set([...allTargetCategories, ...Array.from(categoryBucketMap.keys())])
   );
   const categoryGroups = orderedCategoryNames
     .map((cat) => ({

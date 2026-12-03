@@ -200,3 +200,33 @@ export async function searchAmazonAndPersist(rawQuery, limit = 10) {
     inFlightAmazonSearches.delete(cacheKey);
   }
 }
+
+/**
+ * Remove legacy non-Amazon products (which had mismatched/scraped images)
+ * and seed a clean baseline catalog from Rainforest API if empty.
+ */
+export async function ensureCleanAmazonCatalog() {
+  const rainforestKey = (process.env.RAINFOREST_API_KEY || '').trim();
+  if (!rainforestKey) return;
+
+  try {
+    const delRes = await Product.deleteMany({ 'specifications.Source': { $ne: 'Amazon.in' } });
+    if (delRes.deletedCount > 0) {
+      bumpCatalogVersion();
+      console.log(`[Catalog Reset] Removed ${delRes.deletedCount} legacy non-Amazon products.`);
+    }
+
+    const remaining = await Product.countDocuments();
+    if (remaining === 0) {
+      console.log('[Catalog Reset] Seeding clean Amazon.in catalog via Rainforest API...');
+      const seedQueries = ['laptop', 'headphones', 'running shoes', 'books', 'backpack'];
+      for (const q of seedQueries) {
+        await searchAmazonAndPersist(q, 10);
+      }
+      const afterCount = await Product.countDocuments();
+      console.log(`[Catalog Reset] Seeded ${afterCount} clean Amazon.in products.`);
+    }
+  } catch (err) {
+    console.warn(`[Catalog Reset] Error: ${err.message}`);
+  }
+}

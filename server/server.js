@@ -23,7 +23,7 @@ import recommendationRoutes from './routes/recommendations.js';
 import userRoutes from './routes/users.js';
 import { notFound, errorHandler } from './middleware/errorHandler.js';
 import { getTransporter } from './services/emailService.js';
-import { repairGenericOrBrokenProductImages } from './services/openRouterService.js';
+import { ensureCleanAmazonCatalog } from './services/amazonSearchService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -117,10 +117,10 @@ async function startServer() {
     // Initialize real email delivery transporter in background
     getTransporter().catch((err) => console.warn(`[Email Init] ${err.message}`));
 
-    // Self-heal any generic/broken product image URLs in MongoDB in background
+    // Purge legacy non-Amazon products and ensure clean Amazon.in catalog in background
     setTimeout(() => {
-      repairGenericOrBrokenProductImages(120).catch(() => {});
-    }, 4000);
+      ensureCleanAmazonCatalog().catch(() => {});
+    }, 2500);
 
     app.listen(PORT, () => {
       console.log(`=======================================================`);
