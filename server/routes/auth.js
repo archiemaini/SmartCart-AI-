@@ -1,9 +1,3 @@
-/**
- * =====================================================================
- * User Authentication, Email Notifications, Saved Addresses,
- * and Persistent Cart Routes
- * =====================================================================
- */
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import dns from 'node:dns/promises';
@@ -13,11 +7,6 @@ import { sendWelcomeEmail, sendLoginOtpEmail, getRecentSentEmails } from '../ser
 
 const router = express.Router();
 
-/**
- * @route   GET /api/auth/recent-emails
- * @desc    Get recent outgoing email delivery notifications & preview links for testing
- * @access  Public
- */
 router.get('/recent-emails', (req, res) => {
   res.json({
     emails: getRecentSentEmails(),
@@ -50,11 +39,7 @@ function isValidEmail(email) {
   return true;
 }
 
-/**
- * @route   POST /api/auth/register
- * @desc    Register a new user, validate email format, and send a real welcome email
- * @access  Public
- */
+
 router.post('/register', async (req, res, next) => {
   try {
     const { name, email, password, address } = req.body || {};
@@ -138,11 +123,7 @@ router.post('/register', async (req, res, next) => {
   }
 });
 
-/**
- * @route   GET /api/auth/check-email
- * @desc    Live email existence check (RFC syntax, live DNS MX lookup, and DB user check)
- * @access  Public
- */
+
 router.get('/check-email', async (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
   try {
@@ -239,11 +220,6 @@ router.get('/check-email', async (req, res) => {
   }
 });
 
-/**
- * @route   POST /api/auth/login
- * @desc    Verify credentials, generate secure 6-digit OTP, send it to email, and request verification
- * @access  Public
- */
 router.post('/login', async (req, res, next) => {
   try {
     const { email, password } = req.body || {};
@@ -263,7 +239,7 @@ router.post('/login', async (req, res, next) => {
       return res.status(401).json({ message: 'Incorrect password for this email' });
     }
 
-    // Generate cryptographically random 6-digit numeric OTP
+    // Generate cryptographically Random 6-digit numeric OTP
     const otp = Math.floor(100000 + Math.random() * 900000).toString();
     user.loginOtp = otp;
     user.loginOtpExpires = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes expiry
@@ -288,11 +264,7 @@ router.post('/login', async (req, res, next) => {
   }
 });
 
-/**
- * @route   POST /api/auth/verify-login-otp
- * @desc    Verify 6-digit login OTP and return JWT token on success
- * @access  Public
- */
+
 router.post('/verify-login-otp', async (req, res, next) => {
   try {
     const { email, otp } = req.body || {};
@@ -337,11 +309,6 @@ router.post('/verify-login-otp', async (req, res, next) => {
   }
 });
 
-/**
- * @route   POST /api/auth/resend-login-otp
- * @desc    Resend a fresh 6-digit verification code to user email
- * @access  Public
- */
 router.post('/resend-login-otp', async (req, res, next) => {
   try {
     const { email } = req.body || {};
@@ -378,20 +345,11 @@ router.post('/resend-login-otp', async (req, res, next) => {
   }
 });
 
-/**
- * @route   GET /api/auth/me
- * @desc    Get current authenticated user profile
- * @access  Private
- */
 router.get('/me', protect, async (req, res) => {
   res.json({ user: req.user.toPublicJSON() });
 });
 
-/**
- * @route   PUT /api/auth/profile
- * @desc    Update user profile
- * @access  Private
- */
+
 router.put('/profile', protect, async (req, res, next) => {
   try {
     const user = await User.findById(req.user._id);
@@ -443,11 +401,7 @@ router.get('/addresses', protect, async (req, res) => {
   res.json({ addresses: req.user.addresses || [] });
 });
 
-/**
- * @route   POST /api/auth/addresses
- * @desc    Add a new delivery address with strict field validation
- * @access  Private
- */
+
 router.post('/addresses', protect, async (req, res, next) => {
   try {
     const { fullName, mobileNumber, houseNo, street, city, state, pinCode, isDefault } = req.body;
@@ -498,11 +452,7 @@ router.post('/addresses', protect, async (req, res, next) => {
   }
 });
 
-/**
- * @route   PUT /api/auth/addresses/:addressId
- * @desc    Update a saved delivery address
- * @access  Private
- */
+
 router.put('/addresses/:addressId', protect, async (req, res, next) => {
   try {
     const user = await User.findById(req.user._id);
@@ -543,11 +493,7 @@ router.put('/addresses/:addressId', protect, async (req, res, next) => {
   }
 });
 
-/**
- * @route   DELETE /api/auth/addresses/:addressId
- * @desc    Delete a saved delivery address
- * @access  Private
- */
+
 router.delete('/addresses/:addressId', protect, async (req, res, next) => {
   try {
     const user = await User.findById(req.user._id);
@@ -566,20 +512,12 @@ router.delete('/addresses/:addressId', protect, async (req, res, next) => {
 // Shopping Cart Persistence APIs (Core Requirement)
 // ─────────────────────────────────────────────────────────────
 
-/**
- * @route   GET /api/auth/cart
- * @desc    Get user's persistent cart from MongoDB
- * @access  Private
- */
+
 router.get('/cart', protect, async (req, res) => {
   res.json({ cart: req.user.cart || [] });
 });
 
-/**
- * @route   PUT /api/auth/cart
- * @desc    Sync user's shopping cart items into MongoDB so it persists across login/logout
- * @access  Private
- */
+
 router.put('/cart', protect, async (req, res, next) => {
   try {
     const { items = [] } = req.body;
