@@ -482,8 +482,12 @@ export async function sendOrderConfirmationEmail({ order, user }) {
 
     return result;
   } catch (error) {
-    console.error(`[Email] Failed to send order confirmation email: ${error.message}`);
-    return { success: false, error: error.message };
+    console.error(`[Email] Failed to send welcome email: ${error.message}`);
+
+    return {
+      success: false,
+      error: error.message
+    };
   }
 }
 
