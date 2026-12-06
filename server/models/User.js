@@ -1,13 +1,7 @@
-/**
- * =====================================================================
- * User Model with Role-Based Access Control, Saved Delivery Addresses,
- * Shopping Cart Persistence, and Recommendation Activity Tracking
- * =====================================================================
- */
 import mongoose from 'mongoose';
 import bcrypt from 'bcrypt';
 
-// Delivery Address Sub-Schema (Feature 7)
+
 const addressSchema = new mongoose.Schema(
   {
     fullName: {
@@ -55,7 +49,6 @@ const addressSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// Cart Item Sub-Schema for Shopping Cart Persistence across sessions (Feature 7 & Core)
 const cartItemSchema = new mongoose.Schema(
   {
     product: {
@@ -74,7 +67,6 @@ const cartItemSchema = new mongoose.Schema(
   { _id: false }
 );
 
-// User Activity Schema for Personalized Recommendations (Feature 4)
 const activitySchema = new mongoose.Schema(
   {
     searches: [
@@ -102,7 +94,6 @@ const activitySchema = new mongoose.Schema(
   { _id: false }
 );
 
-// Main User Schema
 const userSchema = new mongoose.Schema(
   {
     name: {
@@ -117,7 +108,7 @@ const userSchema = new mongoose.Schema(
       unique: true,
       lowercase: true,
       trim: true,
-      // Strict RFC-compliant email validation regex (Feature 1)
+      // Strict RFC-compliant email validation regex 
       match: [
         /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/,
         'Please enter a valid email address (e.g. name@example.com)',
@@ -179,5 +170,6 @@ userSchema.methods.toPublicJSON = function () {
     createdAt: this.createdAt,
   };
 };
+
 
 export default mongoose.model('User', userSchema);

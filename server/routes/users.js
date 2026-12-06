@@ -1,14 +1,4 @@
-/**
- * =====================================================================
- * Admin User Management API
- * Role-Based Access Control: Restricted to Authorized Admin Accounts
- * Capabilities:
- * - List all registered users with search & metadata
- * - Add new users (Customer / Admin)
- * - Update existing user information (Name, Email, Role, Password)
- * - Delete user accounts (with safeguards against self-deletion)
- * =====================================================================
- */
+
 import express from 'express';
 import bcrypt from 'bcrypt';
 import User from '../models/User.js';
@@ -24,11 +14,7 @@ function isValidEmail(email) {
   return regex.test(email.trim()) && email.trim().length <= 254;
 }
 
-/**
- * @route   GET /api/users
- * @desc    Get all registered users (with search and order count)
- * @access  Private / Admin
- */
+
 router.get('/', protect, adminOnly, async (req, res, next) => {
   try {
     const { search = '' } = req.query;
@@ -84,11 +70,7 @@ router.get('/', protect, adminOnly, async (req, res, next) => {
   }
 });
 
-/**
- * @route   POST /api/users
- * @desc    Add a new user (Customer or Admin)
- * @access  Private / Admin
- */
+
 router.post('/', protect, adminOnly, async (req, res, next) => {
   try {
     const { name, email, password, role = 'user' } = req.body || {};
@@ -200,11 +182,7 @@ router.put('/:id', protect, adminOnly, async (req, res, next) => {
   }
 });
 
-/**
- * @route   DELETE /api/users/:id
- * @desc    Delete a user account
- * @access  Private / Admin
- */
+
 router.delete('/:id', protect, adminOnly, async (req, res, next) => {
   try {
     const targetId = req.params.id;
