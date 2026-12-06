@@ -1,28 +1,19 @@
-/**
- * =====================================================================
- * Email Integration & Real Delivery Service
- * Supports:
- * 1. Real Gmail SMTP (using GMAIL_USER + GMAIL_APP_PASS in .env)
- * 2. Real Custom SMTP (Brevo, SendGrid, Hostinger, AWS SES)
- * 3. Real Ethereal SMTP with live web inboxes & instant preview links
- * 4. Recent Outgoing Emails Log for in-app viewing
- * =====================================================================
- */
 import nodemailer from 'nodemailer';
+
+function formatINR(amount) {
+  return Number(amount || 0).toLocaleString('en-IN');
+}
 
 let transporter = null;
 let isEthereal = false;
 
-// In-memory record of recent dispatched emails so testers can view preview links directly
 const recentSentEmails = [];
 
 export function getRecentSentEmails() {
   return recentSentEmails.slice(-10).reverse();
 }
 
-/**
- * Initialize or retrieve the active email transporter
- */
+
 export async function getTransporter() {
   const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS } = process.env;
   const GMAIL_USER = (process.env.GMAIL_USER || 'smartcartindia99@gmail.com').trim();
@@ -351,7 +342,7 @@ export async function sendOrderConfirmationEmail({ order, user }) {
             </div>
           </td>
           <td style="padding: 12px; border-bottom: 1px solid #f1f5f9; text-align: right; font-weight: 600; color: #0f172a; font-size: 13px;">
-            ₹${(item.price * item.qty).toLocaleString('en-IN')}
+            ₹${formatINR(item.price * item.qty)}
           </td>
         </tr>
       `
@@ -431,21 +422,21 @@ export async function sendOrderConfirmationEmail({ order, user }) {
             <table class="summary-table">
               <tr>
                 <td style="color: #64748b;">Items Subtotal:</td>
-                <td style="text-align: right; font-weight: 600;">₹${Number(order.itemsPrice || 0).toLocaleString('en-IN')}</td>
+                <td style="text-align: right; font-weight: 600;">₹${formatINR(order.itemsPrice)}</td>
               </tr>
               <tr>
                 <td style="color: #64748b;">Shipping Fee:</td>
                 <td style="text-align: right; font-weight: 600; color: ${order.shippingPrice === 0 ? '#059669' : '#0f172a'};">
-                  ${order.shippingPrice === 0 ? 'FREE' : '₹' + Number(order.shippingPrice).toLocaleString('en-IN')}
+                  ${order.shippingPrice === 0 ? 'FREE' : '₹' + formatINR(order.shippingPrice)}
                 </td>
               </tr>
               <tr>
                 <td style="color: #64748b;">Estimated Taxes (18% GST):</td>
-                <td style="text-align: right; font-weight: 600;">₹${Number(order.taxPrice || 0).toLocaleString('en-IN')}</td>
+                <td style="text-align: right; font-weight: 600;">₹${formatINR(order.taxPrice)}</td>
               </tr>
               <tr class="total-row">
                 <td>Total Amount Paid:</td>
-                <td style="text-align: right;">₹${Number(order.totalPrice || 0).toLocaleString('en-IN')}</td>
+                <td style="text-align: right;">₹${formatINR(order.totalPrice)}</td>
               </tr>
             </table>
 
@@ -470,7 +461,7 @@ export async function sendOrderConfirmationEmail({ order, user }) {
     const result = await dispatchEmail({
       to: recipientEmail,
       subject: `SmartCart Order Confirmation #${orderId}`,
-      text: `Hello ${recipientName},\n\nYour order #${orderId} has been confirmed.\nTotal Amount: ₹${Number(order.totalPrice || 0).toLocaleString('en-IN')}\nStatus: ${order.status || 'Confirmed'}\n\nThank you for shopping with SmartCart.\nTrack your order at: http://localhost:5173/orders`,
+      text: `Hello ${recipientName},\n\nYour order #${orderId} has been confirmed.\nTotal Amount: ₹${formatINR(order.totalPrice)}\nStatus: ${order.status || 'Confirmed'}\n\nThank you for shopping with SmartCart.\nTrack your order at: http://localhost:5173/orders`,
       html: htmlContent,
     });
 
