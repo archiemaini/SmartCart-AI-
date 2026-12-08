@@ -223,24 +223,33 @@ export default function AdminDashboard() {
     }
   };
 
-  // Update Order Status
+  // Update Order Status (optimistic instant UI update, zero reload needed)
   const handleOrderStatusUpdate = async (orderId, newStatus) => {
+    let previousOrders = null;
+    setOrders((prev) => {
+      previousOrders = prev;
+      const updated = prev.map((o) => (o._id === orderId ? { ...o, status: newStatus } : o));
+      setStats((s) =>
+        s
+          ? {
+              ...s,
+              pendingOrders: updated.filter((o) => o.status === 'Pending' || o.status === 'Confirmed').length,
+              deliveredOrders: updated.filter((o) => o.status === 'Delivered').length,
+            }
+          : s
+      );
+      return updated;
+    });
+
     try {
-      await api.updateOrderStatus(orderId, newStatus);
-      setOrders((prev) => {
-        const updated = prev.map((o) => (o._id === orderId ? { ...o, status: newStatus } : o));
-        setStats((s) =>
-          s
-            ? {
-                ...s,
-                pendingOrders: updated.filter((o) => o.status === 'Pending' || o.status === 'Confirmed').length,
-                deliveredOrders: updated.filter((o) => o.status === 'Delivered').length,
-              }
-            : s
+      const res = await api.updateOrderStatus(orderId, newStatus);
+      if (res?.order) {
+        setOrders((prev) =>
+          prev.map((o) => (o._id === orderId ? { ...o, ...res.order, user: o.user, items: o.items } : o))
         );
-        return updated;
-      });
+      }
     } catch (err) {
+      if (previousOrders) setOrders(previousOrders);
       alert(`Order update failed: ${err.message}`);
     }
   };

@@ -32,14 +32,19 @@ export default function Orders() {
     fetchOrders(false);
 
     // Keep order status (Confirmed -> Shipped -> Delivered) synced without page reload
-    const interval = setInterval(() => fetchOrders(true), 10000);
+    const interval = setInterval(() => fetchOrders(true), 4000);
     const onFocus = () => fetchOrders(true);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') fetchOrders(true);
+    };
     window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
       active = false;
       clearInterval(interval);
       window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, []);
 
