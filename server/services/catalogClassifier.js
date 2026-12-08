@@ -51,29 +51,32 @@ export function classifyProduct(product = {}) {
     return { category: 'Mobile Accessories' };
   }
 
-  // Orthopedic & Medical vs Vitamins vs Grooming vs Skincare/Bath
+  // Health & Personal Care (including combs, hair brushes, grooming, skincare, supplements, orthopedic)
   if (/\b(kneecaps?|knee\s*caps?|knee\s*braces?|knee\s*supports?|patella|compression\s*sleeves?|ankle\s*supports?|wrist\s*braces?|elbow\s*supports?|orthopedic|thermometer|oximeter|glucometer|bp monitor|stethoscope)\b/i.test(tLower)) {
     return { category: 'Health & Personal Care' };
   }
   if (/\b(prenatal|vitamins?|probiotics?|supplements?|caplets?|capsules?|tablets?\b.*\bmg|protein|creatine|omega|biotin|calcium|magnesium|zinc)\b/i.test(tLower)) {
     return { category: 'Health & Personal Care' };
   }
-  if (/\b(razors?|cartridges?|trimmer|shaving|beard oil|aftershave|face wash|soap|body wash|shower gel|shampoo|conditioner|serum|cleanser|blemish|acne|moisturizer|sunscreen|facial mask|face mask|toner|scrub|lotion|cream|fragrance|perfume|cologne|deodorant|belei|himalaya|fiama|dove|pond'?s|minimalist|cetaphil|nivea|medimix)\b/i.test(tLower)) {
+  if (/\b(combs?|wooden comb|neem comb|hair\s*brush(es)?|detangl(ing|er)|hairbrush|toothbrush|toothpaste|mouthwash|dental floss|lip balm|hair oil|massage oil|razors?|cartridges?|shaving|beard oil|aftershave|face wash|soap|body wash|shower gel|shampoo|conditioner|serum|cleanser|blemish|acne|moisturizer|sunscreen|facial mask|face mask|toner|scrub|lotion|cream|fragrance|perfume|cologne|deodorant|belei|himalaya|fiama|dove|pond'?s|minimalist|cetaphil|nivea|medimix|nat habit|mamaearth|beardo)\b/i.test(fullLower)) {
     return { category: 'Health & Personal Care' };
   }
 
   // Grocery & Gourmet
-  if (/\b(cookies?|cheese|mozzarella|cashews?|trail mix|salad|steak|quinoa|chips|chocolate|coffee beans|green tea|espresso|snacks?|oatmeal|pasta|sauce|spice|dog food|cat food|pet food|365 everyday value|happy belly|amazon kitchen)\b/i.test(tLower)) {
+  if (/\b(cookies?|cheese|mozzarella|cashews?|almonds?|walnuts?|dry fruits?|nut mix|assorted nuts|trail mix|salad|steak|quinoa|chips|chocolate|coffee beans|green tea|espresso|snacks?|oatmeal|pasta|sauce|spice|dog food|cat food|pet food|365 everyday value|happy belly|amazon kitchen)\b/i.test(tLower)) {
     return { category: 'Grocery & Gourmet' };
   }
 
-  // Books & Stationery
-  if (/\b(paperback|hardcover|edition\b|ruskin bond|laxmikanth|ikigai|novel|textbooks?|fiction|non-fiction|markers?|copier paper|a4.*paper|divider strips?|stationery|pen set|highlighters?|notebooks?|sticky notes?|folders?|binders?)\b/i.test(tLower)) {
+  // Books & Stationery (check title + tags like "books")
+  if (
+    /\b(books?|paperback|hardcover|edition\b|ruskin bond|laxmikanth|ikigai|alchemist|dopamine detox|deep work|psychology of money|novel|textbooks?|fiction|non-fiction|thriller|short stories|logic puzzles?|self.?improvement|markers?|copier paper|a4.*paper|divider strips?|stationery|pen set|highlighters?|notebooks?|diary|journal|planner|sticky notes?|folders?|binders?|pencil)\b/i.test(tLower) ||
+    /\b(books?|novel|stationery)\b/i.test(tags.toLowerCase())
+  ) {
     return { category: 'Office & School Supplies' };
   }
 
   // Home & Kitchen
-  if (/\b(dustbins?|pedal bins?|sensor bins?|waste bins?|camphor|aromatherapy|incense|dining chair cover|chair protector|slipcovers?|toilet paper holder|blouse hangers?|hangers?|moving box(es)?|packing cubes?|wall art|photo.*hanger|wood hanger|oak hanger|recliner|ottoman|cat condo|rollo blind|window blind|tealight|candles?|anti-fatigue mat|ceiling fan|table fan|pedestal fan|exhaust fan|cooker|kadai|tawa|pan|blender|mixer|kettle|cookware|bedsheets?|duvet|pillows?|pillowcases?|curtains?|towels?|kitchen|sofa|lamp)\b/i.test(tLower)) {
+  if (/\b(dustbins?|pedal bins?|sensor bins?|waste bins?|camphor|aromatherapy|incense|dining chair cover|chair protector|slipcovers?|toilet paper holder|blouse hangers?|hangers?|moving box(es)?|packing cubes?|wall art|photo.*hanger|wood hanger|oak hanger|recliner|ottoman|cat condo|rollo blind|window blind|tealight|candles?|anti-fatigue mat|ceiling fan|table fan|pedestal fan|exhaust fan|air fryer|cooker|kadai|tawa|pan|blender|mixer|kettle|cookware|bedsheets?|duvet|pillows?|pillowcases?|curtains?|towels?|kitchen|sofa|desk lamp|table lamp|study lamp|lamp|lunch box|tiffin|storage container|mop|broom)\b/i.test(tLower)) {
     return { category: 'Home & Kitchen' };
   }
 
@@ -83,17 +86,17 @@ export function classifyProduct(product = {}) {
     return { category: 'Computers & Accessories' };
   }
 
-  // Fashion, Footwear, Caps, Bags, Watches, Eyewear
+  // Fashion, Footwear, Caps, Bags, Watches, Eyewear, Winterwear, Innerwear
   if (/\b(baseball caps?|snapbacks?|trucker caps?|sports caps?|cotton caps?|sun caps?|golf caps?|running caps?|unisex.*cap|men'?s.*cap|women'?s.*cap|beanies?|bucket hats?|fedora|sun hats?|headwear)\b/i.test(tLower) ||
       (/\bcaps?\b/i.test(tLower) && !/\b(usb|flash drive|marker|keycap|lens|caplet|capsule|bottle|bottle cap|shower|knee|kneecap)\b/i.test(tLower))) {
     return { category: 'Fashion & Apparel' };
   }
-  if (/\b(rucksack|sports backpack|travel backpack|hiking backpack|gym bag|duffel|clutch|handbags?|tote bags?|purse|crossbody|shoulder bag|wallets?|sling bag|shoes?|sneakers?|trainers?|boots?|sandals?|slippers?|heels|t-?shirts?|tees?\b|polo|henley|shirts?|hoodies?|sweatshirts?|jackets?|jeans|trousers|dress(es)?|kurti|saree|scarf|scarves|hairbands?|bandanas?|balaclava|earrings?|rings?|necklaces?|bracelets?|jewelry|sunglasses?|aviators?|wayfarers?|analog watch|digital watch|wristwatch|fleece.*accessories|cold weather accessories)\b/i.test(tLower)) {
+  if (/\b(backpack|daypack|rucksack|sports backpack|travel backpack|hiking backpack|gym bag|duffel|clutch|handbags?|tote bags?|purse|crossbody|shoulder bag|wallets?|sling bag|shoes?|sneakers?|trainers?|boots?|sandals?|slippers?|loafers?|heels|t-?shirts?|tees?\b|polo|henley|shirts?|hoodies?|sweatshirts?|jackets?|waistcoats?|vests?|blazers?|jeans|trousers|pants|shorts|socks|gloves|mittens|belts?|briefs?|boxers?|trunks|panty|innerwear|dress(es)?|kurti|kurta|saree|scarf|scarves|hairbands?|bandanas?|balaclava|earrings?|rings?|necklaces?|bracelets?|jewelry|sunglasses?|aviators?|wayfarers?|analog watch|digital watch|wristwatch|fleece.*accessories|cold weather accessories)\b/i.test(tLower)) {
     return { category: 'Fashion & Apparel' };
   }
 
   // Sports & Fitness
-  if (/\b(water bottle|sipper|flask|thermos|hydration bottle|insulated bottle|steel bottle|badminton|racket|racquet|yoga mat|dumbbell|treadmill|cricket|football|gym|fitness|sports)\b/i.test(tLower)) {
+  if (/\b(water bottle|sipper|flask|thermos|hydration bottle|insulated bottle|steel bottle|badminton|racket|racquet|yoga mat|yoga|resistance band|skipping rope|jump rope|foam roller|dumbbell|kettlebell|treadmill|cricket|football|basketball|gym|fitness|workout|exercise|sports)\b/i.test(tLower)) {
     return { category: 'Sports & Fitness' };
   }
 
@@ -103,7 +106,7 @@ export function classifyProduct(product = {}) {
   }
 
   // Audio & Wearables
-  if (/\b(headphones?|earbuds?|earphones?|airpods|speakers?|soundbars?|speaker stand|smartwatch(es)?|fitness band)\b/i.test(tLower)) {
+  if (/\b(headphones?|earbuds?|earphones?|ear\s*buds|airpods|tws|speakers?|soundbars?|speaker stand|smartwatch(es)?|fitness band)\b/i.test(tLower)) {
     return { category: 'Audio & Wearables' };
   }
 
@@ -124,7 +127,12 @@ export function classifyProduct(product = {}) {
     return { category: rawCat };
   }
 
-  return { category: 'Electronics' };
+  // Only assign Electronics when there is an actual electronics/tech/appliance signal
+  if (/\b(electronic|led|usb|hdmi|watt|volt|amp|adapter|charger|battery|bluetooth|wireless|smart|digital|camera|dslr|drone|projector|tv|television|printer|scanner|router|modem|extension board|power strip|stabilizer|inverter|ups|trimmer|hair dryer|straightener|iron)\b/i.test(fullLower)) {
+    return { category: 'Electronics' };
+  }
+
+  return { category: 'General' };
 }
 
 /**

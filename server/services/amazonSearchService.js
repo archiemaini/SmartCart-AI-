@@ -225,6 +225,27 @@ export async function ensureCleanAmazonCatalog() {
       }
       const afterCount = await Product.countDocuments();
       console.log(`[Catalog Reset] Seeded ${afterCount} clean Amazon.in products.`);
+    } else {
+      // Re-classify existing products so items like combs/books/brushes are never stuck in Electronics
+      const allProds = await Product.find({}).select('_id title brand category tags description').lean();
+      let reclassified = 0;
+      for (const p of allProds) {
+        const nextCat = classifyProduct({
+          title: p.title,
+          brand: p.brand,
+          category: '',
+          tags: p.tags,
+          description: p.description,
+        }).category;
+        if (nextCat && nextCat !== p.category) {
+          await Product.updateOne({ _id: p._id }, { $set: { category: nextCat } });
+          reclassified++;
+        }
+      }
+      if (reclassified > 0) {
+        bumpCatalogVersion();
+        console.log(`[Catalog Reset] Re-classified ${reclassified} products into accurate categories.`);
+      }
     }
   } catch (err) {
     console.warn(`[Catalog Reset] Error: ${err.message}`);
