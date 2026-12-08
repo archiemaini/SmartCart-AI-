@@ -1,11 +1,3 @@
-/**
- * =====================================================================
- * SmartCart Backend Server
- * Express pipeline, MongoDB connection, Real Email Service,
- * Razorpay Payment Gateway, AI RAG Shopping Assistant,
- * and Personalized Product Recommendations
- * =====================================================================
- */
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
@@ -47,10 +39,13 @@ app.use(express.urlencoded({ extended: true }));
 
 // Request Logger with status
 app.use((req, res, next) => {
-  const timestamp = new Date().toISOString();
+  const requestTime = new Date().toISOString();
+
   res.on('finish', () => {
-    console.log(`[${timestamp}] ${req.method} ${req.originalUrl} -> ${res.statusCode}`);
+    const logMessage = `[${requestTime}] ${req.method} ${req.originalUrl} -> ${res.statusCode}`;
+    console.log(logMessage);
   });
+
   next();
 });
 
@@ -114,7 +109,6 @@ async function startServer() {
   try {
     await connectDB();
 
-    // Initialize real email delivery transporter in background
     getTransporter().catch((err) => console.warn(`[Email Init] ${err.message}`));
 
     // Purge legacy non-Amazon products and ensure clean Amazon.in catalog in background
@@ -123,13 +117,13 @@ async function startServer() {
     }, 2500);
 
     app.listen(PORT, () => {
-      console.log(`=======================================================`);
+      console.log(`=====================================================`);
       console.log(`🚀 SmartCart Server running on http://localhost:${PORT}`);
       console.log(`📦 MongoDB connected and ready`);
       console.log(`💳 Payment Gateway: Razorpay (INR)`);
       console.log(`🤖 AI Assistant: RAG Vector Search & Product Consultant`);
       console.log(`📁 Static uploads folder: ${uploadsDir}`);
-      console.log(`=======================================================`);
+      console.log(`=====================================================`);
     });
   } catch (error) {
     console.error(`Failed to start server: ${error.message}`);
