@@ -553,6 +553,9 @@ export default function Cart() {
                     <Smartphone size={14} className="text-emerald-700" />
                     <span className="text-[11px] font-semibold text-neutral-700">UPI Instant 0% Fee</span>
                   </div>
+                  <p className="text-[10px] text-emerald-800/80 mt-1.5">
+                    Test Mode UPI: enter <code className="font-mono font-semibold">success@razorpay</code> (QR scanning only works in Live Mode).
+                  </p>
                 </div>
               </label>
 
