@@ -62,6 +62,7 @@ app.get('/api/health', (req, res) => {
     status: 'ok',
     service: 'SmartCart API (INR Edition)',
     currency: 'INR',
+    version: '1.0.0',
     uptime: `${Math.round(process.uptime())}s`,
     database: 'MongoDB Connected',
     features: [
@@ -118,7 +119,7 @@ async function startServer() {
 
     app.listen(PORT, () => {
       console.log(`=====================================================`);
-      console.log(`🚀 SmartCart Server running on http://localhost:${PORT}`);
+      console.log(`🚀 SmartCart Server listening on port ${PORT}`);
       console.log(`📦 MongoDB connected and ready`);
       console.log(`💳 Payment Gateway: Razorpay (INR)`);
       console.log(`🤖 AI Assistant: RAG Vector Search & Product Consultant`);
