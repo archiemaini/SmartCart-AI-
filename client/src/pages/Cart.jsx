@@ -271,6 +271,15 @@ export default function Cart() {
           theme: {
             color: '#059669',
           },
+          ...(payConfig.keyId?.startsWith('rzp_test_')
+            ? {
+                config: {
+                  display: {
+                    hide: [{ method: 'upi', flows: ['qr'] }],
+                  },
+                },
+              }
+            : {}),
         };
 
         const rzp = new window.Razorpay(options);
