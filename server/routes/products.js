@@ -1,9 +1,3 @@
-/**
- * =====================================================================
- * Product Routes: Public Browsing, Search, Filters,
- * Real API Sync, and Admin Role-Based Management (Feature 2 & 5)
- * =====================================================================
- */
 import express from 'express';
 import Product from '../models/Product.js';
 import { protect, adminOnly, optionalAuth } from '../middleware/auth.js';
@@ -23,11 +17,7 @@ import {
 
 const router = express.Router();
 
-/**
- * @route   GET /api/products
- * @desc    Fetch products with AI Semantic Dense Vector Search, category filters, and sorting
- * @access  Public
- */
+
 router.get('/', optionalAuth, async (req, res, next) => {
   try {
     const {
@@ -44,7 +34,7 @@ router.get('/', optionalAuth, async (req, res, next) => {
       category: { $nin: ['Toys & Games', 'toys & games', 'Toys and Games'] },
     };
 
-    // Category Filter
+    
     if (category.trim()) {
       const catList = category.split(',').map((c) => c.trim()).filter(Boolean);
       if (catList.length === 1) {
@@ -54,7 +44,7 @@ router.get('/', optionalAuth, async (req, res, next) => {
       }
     }
 
-    // Price Bounds in INR (₹)
+    
     if (minPrice !== undefined || maxPrice !== undefined) {
       filter.price = {};
       if (minPrice !== undefined && minPrice !== '') filter.price.$gte = Number(minPrice);
@@ -64,7 +54,7 @@ router.get('/', optionalAuth, async (req, res, next) => {
     let products = [];
     let total = 0;
 
-    // Dynamic Context-Aware Semantic Search (zero hardcoded keyword rules)
+   
     if (search.trim()) {
       const qClean = search
         .trim()
@@ -398,7 +388,7 @@ router.put('/:id', protect, adminOnly, upload.single('image'), async (req, res, 
       product.image = imageUrl;
     }
 
-    // Refresh RAG embedding
+    
     product.embedding = await generateEmbedding(`${product.title} ${product.brand} ${product.category} ${product.description}`);
 
     const updatedProduct = await product.save();
@@ -413,11 +403,7 @@ router.put('/:id', protect, adminOnly, upload.single('image'), async (req, res, 
   }
 });
 
-/**
- * @route   PATCH /api/products/:id/stock
- * @desc    Manage product availability and stock count
- * @access  Private (Admin Only)
- */
+
 router.patch('/:id/stock', protect, adminOnly, async (req, res, next) => {
   try {
     const { countInStock } = req.body;
@@ -442,11 +428,6 @@ router.patch('/:id/stock', protect, adminOnly, async (req, res, next) => {
   }
 });
 
-/**
- * @route   DELETE /api/products/:id
- * @desc    Delete a product from the catalog
- * @access  Private (Admin Only)
- */
 router.delete('/:id', protect, adminOnly, async (req, res, next) => {
   try {
     const product = await Product.findByIdAndDelete(req.params.id);
