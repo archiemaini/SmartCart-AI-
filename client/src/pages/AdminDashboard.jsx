@@ -149,6 +149,11 @@ export default function AdminDashboard() {
     }
   }, [isAuthenticated, isAdmin, authLoading]);
 
+  // Dynamic real-time count of low-stock products (<= 5 units remaining)
+  const lowStockCount = useMemo(() => {
+    return products.filter((p) => Number(p.countInStock) <= 5).length;
+  }, [products]);
+
   // Access Control Guard
   if (authLoading) {
     return (
@@ -405,11 +410,6 @@ export default function AdminDashboard() {
       if (stockSort === 'desc') return (b.countInStock || 0) - (a.countInStock || 0);
       return 0;
     });
-
-  // Dynamic real-time count of low-stock products (<= 5 units remaining)
-  const lowStockCount = useMemo(() => {
-    return products.filter((p) => Number(p.countInStock) <= 5).length;
-  }, [products]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 space-y-8">
