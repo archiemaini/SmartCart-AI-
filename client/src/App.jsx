@@ -4,8 +4,38 @@
  * Route Configuration including AI Assistant, Recommendations & Admin RBAC
  * =====================================================================
  */
-import { useEffect } from 'react';
+import { Component, useEffect } from 'react';
 import { Route, Routes, useLocation } from 'react-router-dom';
+
+class AppErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+  static getDerivedStateFromError(error) {
+    return { hasError: true, message: error?.message || 'Unexpected rendering error' };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="mx-auto max-w-md px-4 py-20 text-center">
+          <div className="rounded-2xl border border-red-200 bg-red-50 p-6">
+            <h2 className="text-base font-bold text-red-900">Something went wrong</h2>
+            <p className="mt-1 text-xs text-red-700">{this.state.message}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mt-4 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+            >
+              Reload Page
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import CartToast from './components/CartToast';
@@ -51,6 +81,7 @@ export default function App() {
 
       {/* Main Single Page Application Routes */}
       <main className="flex-1">
+        <AppErrorBoundary>
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/recommendations" element={<Recommendations />} />
@@ -84,6 +115,7 @@ export default function App() {
           />
           <Route path="*" element={<NotFound />} />
         </Routes>
+        </AppErrorBoundary>
       </main>
 
       {/* Footer */}

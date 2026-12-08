@@ -222,9 +222,19 @@ export default function AdminDashboard() {
   const handleOrderStatusUpdate = async (orderId, newStatus) => {
     try {
       await api.updateOrderStatus(orderId, newStatus);
-      setOrders((prev) =>
-        prev.map((o) => (o._id === orderId ? { ...o, status: newStatus } : o))
-      );
+      setOrders((prev) => {
+        const updated = prev.map((o) => (o._id === orderId ? { ...o, status: newStatus } : o));
+        setStats((s) =>
+          s
+            ? {
+                ...s,
+                pendingOrders: updated.filter((o) => o.status === 'Pending' || o.status === 'Confirmed').length,
+                deliveredOrders: updated.filter((o) => o.status === 'Delivered').length,
+              }
+            : s
+        );
+        return updated;
+      });
     } catch (err) {
       alert(`Order update failed: ${err.message}`);
     }
@@ -739,14 +749,14 @@ export default function AdminDashboard() {
                 orders.map((o) => (
                   <tr key={o._id} className="hover:bg-neutral-50/50 transition">
                     <td className="p-3.5 font-mono font-semibold text-neutral-800">
-                      #{o._id.slice(-8).toUpperCase()}
+                      #{String(o._id || '').slice(-8).toUpperCase()}
                     </td>
                     <td className="p-3.5">
                       <p className="font-semibold text-neutral-900">{o.user?.name || o.shippingAddress?.fullName || 'Customer'}</p>
                       <p className="text-[11px] text-neutral-400">{o.user?.email || o.shippingAddress?.mobileNumber}</p>
                     </td>
                     <td className="p-3.5 text-neutral-600">
-                      {o.items?.length} items ({o.items?.map((i) => `${i.title.slice(0, 18)}...`).join(', ')})
+                      {o.items?.length || 0} items ({(o.items || []).map((i) => `${String(i.title || 'Item').slice(0, 18)}...`).join(', ')})
                     </td>
                     <td className="p-3.5 font-bold text-neutral-900">{formatPrice(o.totalPrice)}</td>
                     <td className="p-3.5">

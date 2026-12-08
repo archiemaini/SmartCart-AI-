@@ -17,25 +17,43 @@ export default function Orders() {
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    async function fetchOrders() {
+    let active = true;
+    async function fetchOrders(silent = false) {
       try {
-        setLoading(true);
+        if (!silent) setLoading(true);
         const data = await api.getMyOrders();
-        setOrders(data.orders || []);
+        if (active) setOrders(data.orders || []);
       } catch (err) {
-        setError(err.message || 'Failed to load your orders');
+        if (active && !silent) setError(err.message || 'Failed to load your orders');
       } finally {
-        setLoading(false);
+        if (active && !silent) setLoading(false);
       }
     }
-    fetchOrders();
+    fetchOrders(false);
+
+    // Keep order status (Confirmed -> Shipped -> Delivered) synced without page reload
+    const interval = setInterval(() => fetchOrders(true), 10000);
+    const onFocus = () => fetchOrders(true);
+    window.addEventListener('focus', onFocus);
+
+    return () => {
+      active = false;
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
   }, []);
 
   const getStatusBadge = (status) => {
     switch (status) {
+      case 'Confirmed':
+        return (
+          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-emerald-600 text-white shadow-xs">
+            <CheckCircle2 size={13} /> Confirmed
+          </span>
+        );
       case 'Delivered':
         return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
             <CheckCircle2 size={13} /> Delivered
           </span>
         );
@@ -54,7 +72,7 @@ export default function Orders() {
       default:
         return (
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
-            <Clock size={13} /> {status || 'Confirmed'}
+            <Clock size={13} /> {status || 'Pending'}
           </span>
         );
     }
@@ -150,7 +168,7 @@ export default function Orders() {
                   <div>
                     <span className="text-neutral-400 block text-[11px]">ORDER ID</span>
                     <span className="font-mono text-neutral-600 mt-0.5 block">
-                      #{order._id.slice(-8).toUpperCase()}
+                      #{String(order._id || '').slice(-8).toUpperCase()}
                     </span>
                   </div>
                 </div>
@@ -164,7 +182,7 @@ export default function Orders() {
               <div className="p-4 sm:p-6 space-y-4">
                 {/* Purchased Items */}
                 <div className="space-y-3">
-                  {order.items.map((item, idx) => (
+                  {(order.items || []).map((item, idx) => (
                     <div
                       key={idx}
                       className="flex items-center justify-between gap-4 pb-3 border-b border-neutral-100 last:border-b-0 last:pb-0"
