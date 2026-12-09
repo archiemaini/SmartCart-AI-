@@ -135,6 +135,10 @@ const userSchema = new mongoose.Schema(
       type: Date,
       select: false,
     },
+    mustChangePassword: {
+      type: Boolean,
+      default: false,
+    },
     activity: {
       type: activitySchema,
       default: () => ({ searches: [], viewedProducts: [], exploredCategories: [] }),
@@ -167,6 +171,7 @@ userSchema.methods.toPublicJSON = function () {
     role: this.role,
     addresses: this.addresses || [],
     cart: this.cart || [],
+    mustChangePassword: Boolean(this.mustChangePassword),
     createdAt: this.createdAt,
   };
 };

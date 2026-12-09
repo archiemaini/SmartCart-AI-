@@ -106,6 +106,12 @@ export function AuthProvider({ children }) {
     return res.addresses;
   }, []);
 
+  const changePassword = useCallback(async (newPassword) => {
+    const res = await api.changePassword(newPassword);
+    if (res?.user) setUser(res.user);
+    return res;
+  }, []);
+
   const value = useMemo(
     () => ({
       user,
@@ -118,11 +124,12 @@ export function AuthProvider({ children }) {
       register,
       logout,
       refreshUser,
+      changePassword,
       addAddress,
       updateAddress,
       deleteAddress,
     }),
-    [user, loading, login, verifyLoginOtp, resendLoginOtp, register, logout, refreshUser, addAddress, updateAddress, deleteAddress]
+    [user, loading, login, verifyLoginOtp, resendLoginOtp, register, logout, refreshUser, changePassword, addAddress, updateAddress, deleteAddress]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

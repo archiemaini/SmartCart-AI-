@@ -4,8 +4,10 @@
  * Route Configuration including AI Assistant, Recommendations & Admin RBAC
  * =====================================================================
  */
-import { Component, useEffect } from 'react';
+import { Component, useEffect, useState } from 'react';
 import { Route, Routes, useLocation } from 'react-router-dom';
+import { Lock, Loader2, AlertCircle } from 'lucide-react';
+import { useAuth } from './context/AuthContext';
 
 class AppErrorBoundary extends Component {
   constructor(props) {
@@ -70,6 +72,100 @@ function ScrollToTop() {
   return null;
 }
 
+function ForcePasswordResetModal() {
+  const { user, changePassword } = useAuth();
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+
+  if (!user?.mustChangePassword) return null;
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    setError(null);
+    if (newPassword.length < 6) {
+      setError('New password must be at least 6 characters long.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await changePassword(newPassword);
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (err) {
+      setError(err.message || 'Failed to update password');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+      <div className="w-full max-w-md rounded-2xl border border-neutral-200 bg-white p-6 shadow-2xl">
+        <div className="flex items-center gap-3 mb-4">
+          <div className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-100 text-emerald-700">
+            <Lock size={18} />
+          </div>
+          <div>
+            <h2 className="text-base font-bold text-neutral-900">Set Your New Password</h2>
+            <p className="text-xs text-neutral-500">
+              You signed in with a temporary password. Create a new permanent password to continue.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-neutral-700 mb-1">New Password</label>
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Minimum 6 characters"
+              className="w-full rounded-xl border border-neutral-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-neutral-700 mb-1">Confirm New Password</label>
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="Re-enter new password"
+              className="w-full rounded-xl border border-neutral-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            />
+          </div>
+
+          {error && (
+            <p className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              <AlertCircle size={14} className="shrink-0" />
+              <span>{error}</span>
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={saving}
+            className="w-full rounded-xl bg-emerald-700 py-2.5 text-xs font-bold text-white hover:bg-emerald-800 transition flex items-center justify-center gap-2 disabled:opacity-60"
+          >
+            {saving && <Loader2 size={14} className="animate-spin" />}
+            {saving ? 'Updating Password…' : 'Save New Password'}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   return (
     <div className="flex min-h-screen flex-col bg-neutral-50/50 text-neutral-900 font-sans">
@@ -78,6 +174,9 @@ export default function App() {
 
       {/* Top Navbar */}
       <Navbar />
+
+      {/* Mandatory Set New Password Window after Temporary Password Login */}
+      <ForcePasswordResetModal />
 
       {/* Main Single Page Application Routes */}
       <main className="flex-1">

@@ -179,11 +179,9 @@ async function dispatchEmail({ to, subject, html, text }) {
 }
 
 /**
- * Send Welcome Email upon successful user registration
- * Feature 1: Send a welcome email to users whenever they successfully register.
- * Includes account details: Login Email and Account Password.
+ * Send Welcome Email upon successful user registration (without exposing password)
  */
-export async function sendWelcomeEmail({ name, email, password }) {
+export async function sendWelcomeEmail({ name, email }) {
   try {
     const htmlContent = `
       <!DOCTYPE html>
@@ -231,12 +229,12 @@ export async function sendWelcomeEmail({ name, email, password }) {
                   <td style="padding: 8px 0; font-weight: 700; color: #0f172a; text-align: right;">${email}</td>
                 </tr>
                 <tr>
-                  <td style="padding: 8px 0; color: #64748b; font-weight: 500;">Access Password:</td>
-                  <td style="padding: 8px 0; font-weight: 600; color: #0f172a; font-family: monospace; font-size: 13px; text-align: right;">${password || '••••••••'}</td>
+                  <td style="padding: 8px 0; color: #64748b; font-weight: 500;">Account Status:</td>
+                  <td style="padding: 8px 0; font-weight: 600; color: #059669; font-size: 13px; text-align: right;">Active &amp; Ready</td>
                 </tr>
               </table>
               <p style="font-size: 11px; color: #64748b; margin: 10px 0 0;">
-                You can use this email and password to sign in to your SmartCart account.
+                Sign in anytime using your registered email and the password you chose during sign-up.
               </p>
             </div>
 
@@ -267,7 +265,7 @@ export async function sendWelcomeEmail({ name, email, password }) {
     const result = await dispatchEmail({
       to: email,
       subject: `Welcome to SmartCart, ${name}`,
-      text: `Hello ${name},\n\nWelcome to SmartCart! Your account has been created successfully.\n\nAccount Details:\n• Email: ${email}\n• Password: ${password}\n\nSign in: http://localhost:5173/login\n\nThank you,\nSmartCart Team`,
+      text: `Hello ${name},\n\nWelcome to SmartCart! Your account (${email}) has been created successfully and is ready to use.\n\nSign in: http://localhost:5173/login\n\nThank you,\nSmartCart Team`,
       html: htmlContent,
     });
 
@@ -287,6 +285,75 @@ export async function sendWelcomeEmail({ name, email, password }) {
     return result;
   } catch (error) {
     console.error(`[Email] Failed to send welcome email: ${error.message}`);
+    return { success: false, error: error.message };
+  }
+}
+
+/**
+ * Send Temporary Password Email when user requests Forgot Password recovery
+ */
+export async function sendTemporaryPasswordEmail({ name, email, tempPassword }) {
+  try {
+    const htmlContent = `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="utf-8">
+        <style>
+          body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f7f9fa; margin: 0; padding: 24px; }
+          .container { max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 16px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
+          .header { background: #064e3b; padding: 28px 24px; text-align: center; color: #ffffff; }
+          .header h1 { margin: 0; font-size: 22px; font-weight: 700; }
+          .body { padding: 32px 28px; color: #1e293b; font-size: 14px; line-height: 1.6; }
+          .temp-box { background: #ecfdf5; border: 1.5px dashed #059669; border-radius: 12px; padding: 18px; text-align: center; margin: 20px 0; }
+          .temp-code { font-family: monospace; font-size: 22px; font-weight: 800; letter-spacing: 2px; color: #065f46; }
+          .footer { background: #f8fafc; padding: 18px 24px; text-align: center; font-size: 12px; color: #64748b; border-top: 1px solid #e2e8f0; }
+        </style>
+      </head>
+      <body>
+        <div class="container">
+          <div class="header">
+            <h1>Smart<span style="color: #34d399;">Cart</span> Password Recovery</h1>
+          </div>
+          <div class="body">
+            <p>Hello <strong>${name}</strong>,</p>
+            <p>We received a request to reset the password for your SmartCart account (<strong>${email}</strong>). Sign in using this temporary password:</p>
+            <div class="temp-box">
+              <div style="font-size: 11px; text-transform: uppercase; color: #047857; font-weight: 700; margin-bottom: 6px;">Temporary Password</div>
+              <div class="temp-code">${tempPassword}</div>
+            </div>
+            <p>As soon as you sign in with this temporary password, a window will appear asking you to set a new permanent password.</p>
+          </div>
+          <div class="footer">
+            If you didn't request a password reset, please sign in and update your password immediately.
+          </div>
+        </div>
+      </body>
+      </html>
+    `;
+
+    const result = await dispatchEmail({
+      to: email,
+      subject: 'Your SmartCart Temporary Password',
+      text: `Hello ${name},\n\nYour SmartCart temporary password is: ${tempPassword}\n\nSign in with this temporary password and set a new password right away.\n\nThank you,\nSmartCart Team`,
+      html: htmlContent,
+    });
+
+    recentSentEmails.push({
+      type: 'Temporary Password Email',
+      to: email,
+      recipientName: name,
+      subject: 'Your SmartCart Temporary Password',
+      messageId: result.messageId || `msg_${Date.now()}`,
+      previewUrl: result.previewUrl || null,
+      deliveredAt: new Date().toISOString(),
+      isRealInboxDelivery: Boolean(result.isRealInboxDelivery),
+      provider: result.provider || 'System',
+    });
+
+    return result;
+  } catch (error) {
+    console.error(`[Email] Failed to send temporary password email: ${error.message}`);
     return { success: false, error: error.message };
   }
 }

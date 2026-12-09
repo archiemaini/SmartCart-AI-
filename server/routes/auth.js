@@ -1,9 +1,10 @@
 import express from 'express';
+import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import dns from 'node:dns/promises';
 import User from '../models/User.js';
 import { protect } from '../middleware/auth.js';
-import { sendWelcomeEmail, sendLoginOtpEmail, getRecentSentEmails } from '../services/emailService.js';
+import { sendWelcomeEmail, sendLoginOtpEmail, sendTemporaryPasswordEmail, getRecentSentEmails } from '../services/emailService.js';
 
 const router = express.Router();
 
@@ -103,11 +104,10 @@ router.post('/register', async (req, res, next) => {
       role: cleanEmail.includes('admin') ? 'admin' : 'user',
     });
 
-    // 3. Send Real Welcome Email with Account Credentials (async, non-blocking)
+    // 3. Send Real Welcome Email (without exposing password)
     sendWelcomeEmail({
       name: user.name,
       email: user.email,
-      password,
     }).catch((err) => {
       console.warn(`[Auth] Welcome email send error: ${err.message}`);
     });
@@ -536,6 +536,66 @@ router.put('/cart', protect, async (req, res, next) => {
       }));
     await user.save();
     res.json({ message: 'Cart synced successfully', cart: user.cart });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ─────────────────────────────────────────────────────────────
+// Forgot Password & Mandatory Temporary Password Reset
+// ─────────────────────────────────────────────────────────────
+
+router.post('/forgot-password', async (req, res, next) => {
+  try {
+    const cleanEmail = String(req.body?.email || '').toLowerCase().trim();
+    if (!cleanEmail || !isValidEmail(cleanEmail)) {
+      return res.status(400).json({ message: 'Please enter a valid registered email address.' });
+    }
+
+    const user = await User.findOne({ email: cleanEmail });
+    if (!user) {
+      return res.status(404).json({ message: 'No account found with that email address.' });
+    }
+
+    const tempPassword = `SC${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    user.password = tempPassword;
+    user.mustChangePassword = true;
+    await user.save();
+
+    await sendTemporaryPasswordEmail({
+      name: user.name,
+      email: user.email,
+      tempPassword,
+    });
+
+    res.json({
+      message: `A temporary password has been sent to ${user.email}. Use it to sign in and set a new password.`,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/change-password', protect, async (req, res, next) => {
+  try {
+    const { newPassword } = req.body || {};
+    if (!newPassword || String(newPassword).length < 6) {
+      return res.status(400).json({ message: 'New password must be at least 6 characters long.' });
+    }
+
+    const user = await User.findById(req.user._id);
+    if (!user) {
+      return res.status(404).json({ message: 'User account not found.' });
+    }
+
+    user.password = String(newPassword);
+    user.mustChangePassword = false;
+    await user.save();
+
+    res.json({
+      user: user.toPublicJSON(),
+      message: 'Your new password has been set successfully.',
+    });
   } catch (error) {
     next(error);
   }

@@ -53,6 +53,9 @@ export const api = {
   login: (payload) => request('/auth/login', { method: 'POST', body: payload }),
   verifyLoginOtp: (payload) => request('/auth/verify-login-otp', { method: 'POST', body: payload }),
   resendLoginOtp: (email) => request('/auth/resend-login-otp', { method: 'POST', body: { email } }),
+  forgotPassword: (email) => request('/auth/forgot-password', { method: 'POST', body: { email } }),
+  changePassword: (newPassword) =>
+    request('/auth/change-password', { method: 'POST', body: { newPassword }, auth: true }),
   checkEmail: (email, context = 'login') =>
     request(`/auth/check-email?email=${encodeURIComponent(email)}&context=${context}&_t=${Date.now()}`),
   me: () => request('/auth/me', { auth: true }),
