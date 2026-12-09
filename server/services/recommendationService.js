@@ -552,25 +552,71 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
   }
   for (const p of shortlisted) addToCategoryBucket(p);
 
-  const allTargetCategories = Array.from(new Set([...cartCategories, ...storedSearchCategories])).slice(0, 5);
+  const allTargetCategories = hasCartItems
+    ? cartCategories.slice(0, 5)
+    : storedSearchCategories.slice(0, 5);
+
+  // Build embedding & token vectors for relevance sorting within each category
+  const cartSeedEmbeddings = await Promise.all(
+    cartItems.map(async (ci) => ({
+      category: ci.resolvedCategory,
+      title: ci.title,
+      vec:
+        ci.embedding && ci.embedding.length === 64
+          ? ci.embedding
+          : await generateEmbedding(`${ci.title} ${ci.brand} ${ci.resolvedCategory}`),
+    }))
+  );
 
   for (const cat of allTargetCategories) {
     let existingList = categoryBucketMap.get(cat) || [];
     if (existingList.length < 15) {
       const excludeIds = Array.from(cartIds).filter((id) => /^[0-9a-fA-F]{24}$/.test(id));
-      let extra = await Product.find({
+      let rawExtra = await Product.find({
         category: cat,
         _id: { $nin: excludeIds },
       })
-        .sort({ rating: -1, numReviews: -1 })
-        .limit(20)
+        .select('+embedding')
+        .limit(60)
         .lean();
 
-      // If category still has < 10 products in MongoDB, call Rainforest API for up to 20 category-related products
+      let extra = filterOutCartAndDisallowed(rawExtra);
+
+      // Sort by semantic & keyword relevance to the cart/searched items in this category
+      const catSeeds = cartSeedEmbeddings.filter((s) => s.category === cat);
+      const activeSeedsForCat = catSeeds.length > 0 ? catSeeds : cartSeedEmbeddings;
+      extra = extra
+        .map((ep) => {
+          let sim = 0;
+          if (ep.embedding?.length === 64) {
+            for (const s of activeSeedsForCat) {
+              const cSim = cosineSimilarity(s.vec, ep.embedding);
+              if (cSim > sim) sim = cSim;
+            }
+          }
+          let tokenBonus = 0;
+          for (const s of activeSeedsForCat) {
+            if (strictTokenMatch(ep, s.title).matched) tokenBonus += 0.5;
+          }
+          return { prod: ep, relScore: sim * 3 + tokenBonus + (ep.rating || 0) * 0.05 };
+        })
+        .sort((a, b) => b.relScore - a.relScore)
+        .map((x) => x.prod);
+
+      // If category still has < 10 relevant products in MongoDB, call Rainforest API with item-specific intent
       if (extra.length < 10 && process.env.RAINFOREST_API_KEY) {
-        const catRes = await searchAmazonAndPersist(`${cat.replace('&', 'and')} best sellers`, 20);
+        const matchingGroup = aiPlan.complementaryGroups.find((g) => g.searchQuery);
+        const catSeedQuery =
+          matchingGroup?.searchQuery ||
+          activeSeedsForCat
+            .slice(0, 2)
+            .map((s) => s.title.split(' ').slice(0, 3).join(' '))
+            .join(' ') ||
+          `${cat.replace('&', 'and')} best sellers`;
+
+        const catRes = await searchAmazonAndPersist(catSeedQuery, 20);
         if (catRes?.products?.length > 0) {
-          for (const cp of catRes.products) {
+          for (const cp of filterOutCartAndDisallowed(catRes.products)) {
             if (!excludeIds.includes(String(cp._id))) {
               if (!categoryBucketMap.has(cat)) categoryBucketMap.set(cat, []);
               const list = categoryBucketMap.get(cat);
@@ -586,9 +632,8 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
     }
   }
 
-  const orderedCategoryNames = Array.from(
-    new Set([...allTargetCategories, ...Array.from(categoryBucketMap.keys())])
-  );
+  // Strictly keep only target categories (never leak unrelated categories from shortlisted)
+  const orderedCategoryNames = allTargetCategories;
   const rawCategoryGroups = orderedCategoryNames
     .map((cat) => ({
       category: cat,

@@ -273,7 +273,17 @@ export function CartProvider({ children }) {
   const clearCart = useCallback(() => {
     dispatch({ type: 'CLEAR' });
     if (userId && tokenStore.get()) {
-      api.syncCart([]).then(() => setSyncVersion((v) => v + 1)).catch(() => {});
+      setIsSyncing(true);
+      api
+        .syncCart([])
+        .then(() => {
+          lastSyncedHashRef.current = cartFingerprint([]);
+        })
+        .catch(() => {})
+        .finally(() => {
+          setIsSyncing(false);
+          setSyncVersion((v) => v + 1);
+        });
     }
   }, [userId]);
   const dismissNotice = useCallback(() => setNotice(null), []);
