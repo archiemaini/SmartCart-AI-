@@ -4,11 +4,7 @@ import { getPersonalizedRecommendations } from '../services/recommendationServic
 
 const router = express.Router();
 
-/**
- * @route   GET /api/recommendations
- * @desc    Get cart-only personalized product recommendations for the user
- * @access  Public (Tailored strictly from authenticated user's cart; empty state if guest/empty cart)
- */
+
 router.get('/', optionalAuth, async (req, res, next) => {
   try {
     const userId = req.user?._id || null;
@@ -19,11 +15,7 @@ router.get('/', optionalAuth, async (req, res, next) => {
   }
 });
 
-/**
- * @route   POST /api/recommendations
- * @desc    Cart-only recommendations supporting authenticated user's DB cart or guest browser cart
- * @access  Public (Authenticated requests strictly use req.user.cart from MongoDB)
- */
+
 router.post('/', optionalAuth, async (req, res, next) => {
   try {
     const userId = req.user?._id || null;
