@@ -1,12 +1,3 @@
-/**
- * =====================================================================
- * Intelligent RAG (Retrieval-Augmented Generation) Pipeline (Feature 3)
- * - Dense Vector Embeddings & Cosine Similarity Vector Retrieval
- * - Access to the complete MongoDB Product Database
- * - Google Gemini LLM API integration with Fallback Reasoning Engine
- * - Natural language queries: budget filters, specs, camera, gaming, and side-by-side comparisons
- * =====================================================================
- */
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import Product from '../models/Product.js';
 import { searchAmazonAndPersist } from './amazonSearchService.js';
@@ -24,12 +15,7 @@ export function bumpCatalogVersion() {
   return catalogVersion;
 }
 
-/**
- * Generate a normalized dense semantic embedding vector for a piece of text.
- * When GEMINI_API_KEY is available, calls Gemini text-embedding-004;
- * Otherwise uses a dynamic token + bigram + character n-gram vectorizer
- * with zero hardcoded domain keyword lists.
- */
+
 export async function generateEmbedding(text = '') {
   const apiKey = process.env.GEMINI_API_KEY;
 
@@ -58,19 +44,16 @@ function hashToBucket(str, seed = 0) {
   return Math.abs(hash) % EMBEDDING_DIM;
 }
 
-/**
- * Create a normalized dense float vector from arbitrary text using
- * dynamic word unigrams, word bigrams, and character trigrams (no hardcoded keyword lists)
- */
+
 function createSemanticVector(text) {
   const vec = new Float64Array(EMBEDDING_DIM);
   const normalized = String(text || '').toLowerCase();
   const tokens = normalized.match(/\b[a-z0-9]{2,}\b/g) || [];
 
-  // 1. Word unigram projections (highest weight)
+  
   for (const token of tokens) {
     vec[hashToBucket(token, 11)] += 2.0;
-    // Character 3-grams handle compound words & morphological variants dynamically
+    
     if (token.length >= 4) {
       for (let i = 0; i <= token.length - 3; i++) {
         vec[hashToBucket(token.slice(i, i + 3), 37)] += 0.35;
@@ -78,7 +61,7 @@ function createSemanticVector(text) {
     }
   }
 
-  // 2. Word bigram projections for phrase semantics ("knee cap", "laptop bag", "running shoes")
+  
   for (let i = 0; i < tokens.length - 1; i++) {
     vec[hashToBucket(`${tokens[i]}_${tokens[i + 1]}`, 73)] += 2.5;
   }
@@ -86,9 +69,7 @@ function createSemanticVector(text) {
   return normalizeVector(Array.from(vec));
 }
 
-/**
- * Normalize vector to unit length for exact cosine similarity via dot product
- */
+
 function normalizeVector(vec) {
   let mag = 0;
   for (let i = 0; i < vec.length; i++) {
@@ -99,9 +80,7 @@ function normalizeVector(vec) {
   return vec.map((v) => Number((v / mag).toFixed(6)));
 }
 
-/**
- * Compute cosine similarity between two unit vectors
- */
+
 export function cosineSimilarity(vecA, vecB) {
   if (!vecA || !vecB || vecA.length !== vecB.length) return 0;
   let dot = 0;
@@ -111,15 +90,12 @@ export function cosineSimilarity(vecA, vecB) {
   return dot;
 }
 
-/**
- * Extract numerical budget constraint from natural language
- * e.g. "under 50000", "below ₹25,000", "within 60k", "less than 1500"
- */
+
 export function extractPriceConstraint(queryText) {
-  // Strip commas so ₹50,000 becomes 50000
+ 
   const text = queryText.toLowerCase().replace(/,/g, '');
 
-  // Pattern: "under 50k" or "within 60k"
+  
   const kMatch = text.match(/(?:under|below|less than|within|around|budget of)?\s*(?:₹|rs\.?|inr)?\s*(\d{1,4})\s*k\b/i);
   if (kMatch) {
     return Number(kMatch[1]) * 1000;
@@ -160,22 +136,19 @@ export function extractProductSearchPhrase(query = '') {
   return cleaned || String(query || '').trim();
 }
 
-/**
- * RAG Vector Retrieval: Retrieve top matching products from MongoDB
- * using vector embeddings + structured metadata constraints
- */
+
 export async function retrieveProductsRAG(queryText, limit = 4) {
   const maxPrice = extractPriceConstraint(queryText);
   const queryEmbedding = await generateEmbedding(queryText);
   const qLower = queryText.toLowerCase();
 
-  // Initial MongoDB filter
+
   const filter = {};
   if (maxPrice) {
     filter.price = { $lte: maxPrice };
   }
 
-  // Dynamic query token extraction without hardcoded category keyword branches
+  
   const STOPWORDS = new Set([
     'suggest', 'show', 'find', 'best', 'good', 'cheap', 'budget', 'under', 'below', 'less', 'than',
     'within', 'around', 'price', 'product', 'products', 'item', 'items', 'with', 'for', 'the', 'and',
@@ -196,7 +169,7 @@ export async function retrieveProductsRAG(queryText, limit = 4) {
     ];
   }
 
-  // Fetch candidates from MongoDB
+  
   let candidates = await Product.find(filter)
     .select('+embedding')
     .limit(80)
@@ -206,7 +179,7 @@ export async function retrieveProductsRAG(queryText, limit = 4) {
     return [];
   }
 
-  // Filter candidates by strict token match first so partial overlap (e.g. "wireless" matching mouse for earbuds) is excluded
+  
   const searchPhrase = extractProductSearchPhrase(queryText);
   const strictCandidates = candidates.filter((p) => strictTokenMatch(p, searchPhrase).matched);
   const pool = strictCandidates;
@@ -214,7 +187,7 @@ export async function retrieveProductsRAG(queryText, limit = 4) {
     return [];
   }
 
-  // Compute dynamic Cosine Similarity + whole-word metadata match score
+ 
   const scored = pool.map((p) => {
     const pVec =
       p.embedding && p.embedding.length === EMBEDDING_DIM
@@ -243,19 +216,16 @@ export async function retrieveProductsRAG(queryText, limit = 4) {
   return scored.slice(0, limit).map((s) => s.product);
 }
 
-/**
- * Handle Product Comparison Query
- * e.g. "Compare these two products", "Compare Lenovo and Asus", "Compare Google Pixel and Samsung"
- */
+
 export async function handleProductComparison(queryText, sessionProducts = []) {
   const queryLower = queryText.toLowerCase();
   let productsToCompare = [];
 
-  // Check if session has previous products to compare
+  
   if (sessionProducts.length >= 2 && (queryLower.includes('compare these') || queryLower.includes('compare both') || queryLower.includes('which one is better'))) {
     productsToCompare = sessionProducts.slice(0, 2);
   } else {
-    // Search for named products in the query
+    
     const words = queryText.replace(/[^\w\s]/g, '').split(' ').filter((w) => w.length > 3 && !['compare', 'these', 'between', 'which', 'better', 'versus'].includes(w.toLowerCase()));
     
     if (words.length >= 2) {
@@ -267,7 +237,7 @@ export async function handleProductComparison(queryText, sessionProducts = []) {
     }
 
     if (productsToCompare.length < 2) {
-      // Fallback: pick top 2 relevant products
+      
       productsToCompare = await retrieveProductsRAG(queryText, 2);
     }
   }
@@ -281,7 +251,7 @@ export async function handleProductComparison(queryText, sessionProducts = []) {
   const cheaper = a.price < b.price ? a : b;
 
   const comparisonMarkdown = `
-### ⚖️ Side-by-Side Product Comparison
+### Side-by-Side Product Comparison
 
 | Feature | **${a.title}** | **${b.title}** |
 | :--- | :--- | :--- |
@@ -292,7 +262,7 @@ export async function handleProductComparison(queryText, sessionProducts = []) {
 | **Rating** | ⭐ ${a.rating} / 5 (${a.numReviews} reviews) | ⭐ ${b.rating} / 5 (${b.numReviews} reviews) |
 | **Stock** | ${a.countInStock > 0 ? `${a.countInStock} units in stock` : 'Out of stock'} | ${b.countInStock > 0 ? `${b.countInStock} units in stock` : 'Out of stock'} |
 
-#### 💡 Expert Verdict:
+#### Expert Verdict:
 • **Value Pick:** **${cheaper.title}** is more affordable by **₹${priceDiff.toLocaleString('en-IN')}**.
 • **Performance & Quality:** **${a.rating >= b.rating ? a.title : b.title}** carries higher customer ratings.
 • You can add either item to your cart directly below or click **Buy Now** to proceed straight to checkout!
@@ -305,14 +275,11 @@ export async function handleProductComparison(queryText, sessionProducts = []) {
   };
 }
 
-/**
- * Intelligent Shopping Assistant LLM Pipeline
- * Retrieves RAG products, passes context into LLM, and formats rich response
- */
+
 export async function processChatQuery(userMessage, conversationHistory = []) {
   const query = userMessage.trim();
 
-  // 1. Check for product comparison intent
+  
   if (query.toLowerCase().includes('compare') || query.toLowerCase().includes('vs ') || query.toLowerCase().includes('difference between')) {
     const comparisonResult = await handleProductComparison(query, conversationHistory);
     if (comparisonResult) {
@@ -320,12 +287,12 @@ export async function processChatQuery(userMessage, conversationHistory = []) {
     }
   }
 
-  // 2. Extract clean product intent and retrieve strictly matching RAG products
+  
   const cleanPhrase = extractProductSearchPhrase(query);
   const maxPrice = extractPriceConstraint(query);
   let retrievedProducts = await retrieveProductsRAG(cleanPhrase, 5);
 
-  // If fewer than 3 true matches in MongoDB, fetch real Amazon India products via Rainforest API
+  
   if (retrievedProducts.length < 3 && isValidShoppingQuery(cleanPhrase)) {
     try {
       const amazonRes = await searchAmazonAndPersist(cleanPhrase, 5);
@@ -340,10 +307,10 @@ export async function processChatQuery(userMessage, conversationHistory = []) {
     }
   }
 
-  // 3. Generate Response via Gemini (if configured) or Local RAG Engine (no OpenRouter dependency)
+  
   let reply = '';
 
-  // Fallback to Gemini if OpenRouter didn't produce a reply
+  
   const apiKey = process.env.GEMINI_API_KEY;
   if (!reply && apiKey && apiKey !== 'your_gemini_api_key_here' && retrievedProducts.length > 0) {
     try {
@@ -385,7 +352,7 @@ Instructions:
     }
   }
 
-  // Generic data-driven fallback if external LLMs did not produce a reply
+  
   if (!reply) {
     if (retrievedProducts.length > 0) {
       const topSummary = retrievedProducts

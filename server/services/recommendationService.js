@@ -1,13 +1,3 @@
-/**
- * =====================================================================
- * Dynamic Cart-Only Personalized Recommendation Engine (Feature 4)
- * - Uses EXCLUSIVELY the products currently in the user's cart
- * - ZERO hardcoded product profiles or keyword dictionaries
- * - Uses OpenRouter LLM semantic understanding + catalog vector retrieval
- *   with in-memory caching for responsiveness
- * - Does NOT read search history, browsing history, or order history
- * =====================================================================
- */
 import User from '../models/User.js';
 import Product from '../models/Product.js';
 import { generateEmbedding, cosineSimilarity, getCatalogVersion } from './ragService.js';
@@ -46,7 +36,7 @@ export async function recordUserSearch(userId, query, matchedProducts = []) {
     const updatedSearches = [
       { query: cleanQuery, category: inferredCategory, timestamp: new Date() },
       ...filtered,
-    ].slice(0, 5); // Store only a bounded portion (max 5 recent searches)
+    ].slice(0, 5); 
 
     const existingCats = Array.isArray(user.activity?.exploredCategories)
       ? user.activity.exploredCategories
@@ -77,10 +67,7 @@ export async function recordUserSearch(userId, query, matchedProducts = []) {
 export async function recordProductView() {}
 export async function recordCategoryExplored() {}
 
-/**
- * Use OpenRouter AI to dynamically infer complementary product intents,
- * compatible categories, and context exclusions purely from the cart items.
- */
+
 async function analyzeCartWithAI(cartItems, storeCategories) {
   const key = cartItems
     .map((i) => `${i.title.toLowerCase()}|${i.resolvedCategory}`)
@@ -169,9 +156,7 @@ Rules:
   }
 }
 
-/**
- * Use OpenRouter AI to curate & rank the best complementary items from the filtered candidate pool
- */
+
 async function rankCandidatesWithAI(cartItems, candidates, groupSpecs) {
   if (!process.env.OPENROUTER_API_KEY || candidates.length === 0) return null;
 
@@ -254,10 +239,7 @@ CRITICAL RULES:
   }
 }
 
-/**
- * Generate personalized recommendations from items currently in the user's cart,
- * or from a bounded portion of their recent searched items when the cart is empty.
- */
+
 export async function getPersonalizedRecommendations(userId, guestCartItems = null, guestSearchItems = null) {
   let rawCart = [];
   let recentSearches = [];
@@ -281,7 +263,7 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
 
   let searchSeedItems = [];
   if (userId && recentSearches.length > 0) {
-    // Take only a small portion (up to 2 products per recent search, max 6 total)
+    
     const picked = [];
     const seenIds = new Set();
     for (const s of recentSearches) {
