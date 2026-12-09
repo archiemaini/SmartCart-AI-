@@ -1,14 +1,3 @@
-/**
- * =====================================================================
- * Payment Gateway Integration Service (Feature 6)
- * Real Razorpay Integration supporting:
- * - UPI (Google Pay, PhonePe, Paytm, BHIM)
- * - Credit & Debit Cards (Visa, Mastercard, RuPay)
- * - Net Banking
- * - Backend HMAC-SHA256 Payment Verification
- * - Automatic Inventory Decrement & Order Confirmation Email Dispatch
- * =====================================================================
- */
 import express from 'express';
 import crypto from 'crypto';
 import Razorpay from 'razorpay';
@@ -193,7 +182,7 @@ router.post('/verify', protect, async (req, res, next) => {
       await order.save();
     }
 
-    // Send real Order Confirmation Email (Feature 1)
+    // Send real Order Confirmation Email 
     sendOrderConfirmationEmail({ order, user: req.user }).catch((err) =>
       console.warn(`[Payment] Email notification error: ${err.message}`)
     );

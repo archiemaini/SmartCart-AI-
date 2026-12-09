@@ -1,12 +1,3 @@
-/**
- * =====================================================================
- * Catalog Category Normalizer, Dynamic Token Matcher & Deduplicator
- * - Maps heterogeneous ABO/external categories into clean retail buckets
- * - Provides dynamic token-level matching without hardcoded per-query lists
- * - Deduplicates identical or templated variant floods
- * =====================================================================
- */
-
 export const CANONICAL_CATEGORIES = [
   'Computers & Accessories',
   'Smartphones & Tablets',

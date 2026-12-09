@@ -1,13 +1,3 @@
-/**
- * =====================================================================
- * Dynamic Cart-Only Personalized Recommendation Engine (Feature 4)
- * - Uses EXCLUSIVELY the products currently in the user's cart
- * - ZERO hardcoded product profiles or keyword dictionaries
- * - Uses OpenRouter LLM semantic understanding + catalog vector retrieval
- *   with in-memory caching for responsiveness
- * - Does NOT read search history, browsing history, or order history
- * =====================================================================
- */
 import User from '../models/User.js';
 import Product from '../models/Product.js';
 import { generateEmbedding, cosineSimilarity, getCatalogVersion } from './ragService.js';

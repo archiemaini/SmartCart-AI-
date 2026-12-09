@@ -1,8 +1,3 @@
-/**
- * =====================================================================
- * Feature: 404 Handler & Global Error Handler (Mongoose CastError / ValidationError)
- * =====================================================================
- */
 export function notFound(req, res, next) {
   const error = new Error(`Resource Not Found - ${req.originalUrl}`);
   res.status(404);

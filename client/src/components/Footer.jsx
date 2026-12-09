@@ -1,8 +1,3 @@
-/**
- * =====================================================================
- * Feature: Storefront Footer, Trust Badges & Category Links
- * =====================================================================
- */
 import { Sparkles, ShieldCheck, Truck, CreditCard, Headphones } from 'lucide-react';
 import { Link } from 'react-router-dom';
 

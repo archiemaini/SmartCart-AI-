@@ -1,8 +1,3 @@
-/**
- * =====================================================================
- * Privacy Policy Page
- * =====================================================================
- */
 import { ShieldCheck, Lock, Eye, FileText } from 'lucide-react';
 
 export default function PrivacyPolicy() {

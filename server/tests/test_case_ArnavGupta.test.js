@@ -1,10 +1,3 @@
-/**
- * =====================================================================
- * Jest + Supertest Suite: SmartCart Authentication (Sign-Up & Login)
- * Author: Arnav Gupta
- * Run: npm test  (from smartcart/server)
- * =====================================================================
- */
 import { jest } from '@jest/globals';
 import express from 'express';
 import request from 'supertest';

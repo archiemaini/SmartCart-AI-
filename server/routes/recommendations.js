@@ -1,10 +1,3 @@
-/**
- * =====================================================================
- * Cart-Only Personalized Product Recommendations API (Feature 4)
- * Returns tailored product recommendations strictly derived from the
- * authenticated user's current shopping cart.
- * =====================================================================
- */
 import express from 'express';
 import { optionalAuth } from '../middleware/auth.js';
 import { getPersonalizedRecommendations } from '../services/recommendationService.js';

@@ -1,9 +1,3 @@
-/**
- * =====================================================================
- * Product Model with INR Pricing, Stock Management, Reviews,
- * Tags & Vector Embeddings for AI-Powered RAG Retrieval
- * =====================================================================
- */
 import mongoose from 'mongoose';
 
 const reviewSchema = new mongoose.Schema(
@@ -83,7 +77,7 @@ const productSchema = new mongoose.Schema(
       of: String,
       default: {},
     },
-    // Dense Vector Embedding for RAG similarity search (Feature 3)
+    // Dense Vector Embedding for RAG similarity search 
     embedding: {
       type: [Number],
       select: false, // Omit from default lightweight queries

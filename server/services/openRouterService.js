@@ -1,11 +1,3 @@
-/**
- * =====================================================================
- * OpenRouter AI Integration Service
- * - Dynamic product synthesis for search queries with 0 catalog results
- * - AI Shopping Assistant Chatbot powered by OpenRouter LLM (DeepSeek / Gemini / Llama)
- * - Automatic persistence into MongoDB with dense vector embeddings
- * =====================================================================
- */
 import Product from '../models/Product.js';
 import { generateEmbedding, bumpCatalogVersion, getCatalogVersion } from './ragService.js';
 import {

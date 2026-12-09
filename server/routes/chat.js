@@ -1,9 +1,3 @@
-/**
- * =====================================================================
- * Intelligent AI Shopping Assistant Chatbot Endpoint (Feature 3)
- * Full Access to MongoDB Product Database via Vector Embeddings & RAG
- * =====================================================================
- */
 import express from 'express';
 import { processChatQuery } from '../services/ragService.js';
 

@@ -1,11 +1,3 @@
-/**
- * =====================================================================
- * Real Product API Ingestion Service (Feature 2)
- * Fetches large real product datasets, normalizes prices to INR (₹),
- * extracts images, reviews, stock availability, and categories,
- * and populates MongoDB with full search indexes.
- * =====================================================================
- */
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';

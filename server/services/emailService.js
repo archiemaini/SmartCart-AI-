@@ -13,7 +13,6 @@ export function getRecentSentEmails() {
   return recentSentEmails.slice(-10).reverse();
 }
 
-
 export async function getTransporter() {
   const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS } = process.env;
   const GMAIL_USER = (process.env.GMAIL_USER || 'smartcartindia99@gmail.com').trim();

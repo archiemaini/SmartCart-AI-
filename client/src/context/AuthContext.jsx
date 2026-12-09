@@ -1,8 +1,3 @@
-/**
- * =====================================================================
- * Auth Context with RBAC, Address Management, and Cart Syncing
- * =====================================================================
- */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api, tokenStore } from '../lib/api';
 
@@ -87,7 +82,7 @@ export function AuthProvider({ children }) {
     setUser(null);
   }, []);
 
-  // Delivery Address Helpers (Feature 7)
+  // Delivery Address Helpers 
   const addAddress = useCallback(async (addrData) => {
     const res = await api.addAddress(addrData);
     setUser((prev) => (prev ? { ...prev, addresses: res.addresses } : prev));

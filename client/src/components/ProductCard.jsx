@@ -1,8 +1,3 @@
-/**
- * =====================================================================
- * Feature: Reusable Product Card with Rating, Price & Add-to-Cart Trigger
- * =====================================================================
- */
 import { Link } from 'react-router-dom';
 import { Check, ShoppingCart, Trash2, Star } from 'lucide-react';
 import { useCart } from '../context/CartContext';

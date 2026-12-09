@@ -1,9 +1,3 @@
-/**
- * =====================================================================
- * Database Seeder Script: Ingest Real Products, Create Admin & User,
- * Seed Sample Orders with Mongoose Populate References
- * =====================================================================
- */
 import 'dotenv/config';
 import { connectDB, disconnectDB } from './config/db.js';
 import Product from './models/Product.js';

@@ -1,10 +1,3 @@
-/**
- * =====================================================================
- * Cart-Only Personalized Product Recommendations Page (Feature 4)
- * Curated exclusively from the products currently in the user's cart.
- * Updates dynamically whenever cart items or user session changes.
- * =====================================================================
- */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {

@@ -29,10 +29,6 @@ if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 }
 
-// ─────────────────────────────────────────────────────────────
-// Middleware Pipeline
-// ─────────────────────────────────────────────────────────────
-
 app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -51,10 +47,6 @@ app.use((req, res, next) => {
 
 // Serve Multer uploaded files statically
 app.use('/uploads', express.static(uploadsDir));
-
-// ─────────────────────────────────────────────────────────────
-// API Route Mounting
-// ─────────────────────────────────────────────────────────────
 
 // System Health Check
 app.get('/api/health', (req, res) => {
@@ -87,7 +79,7 @@ app.use('/api/payment', paymentRoutes);
 app.use('/api/recommendations', recommendationRoutes);
 app.use('/api/users', userRoutes);
 
-// Serve frontend static files in production (Render single-service deployment)
+// Serve frontend static files in production 
 if (process.env.NODE_ENV === 'production') {
   const clientDist = path.join(__dirname, '../client/dist');
   app.use(express.static(clientDist));
@@ -103,9 +95,6 @@ if (process.env.NODE_ENV === 'production') {
 app.use(notFound);
 app.use(errorHandler);
 
-// ─────────────────────────────────────────────────────────────
-// Database Connection & Server Startup
-// ─────────────────────────────────────────────────────────────
 async function startServer() {
   try {
     await connectDB();

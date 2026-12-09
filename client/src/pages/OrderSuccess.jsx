@@ -1,10 +1,3 @@
-/**
- * =====================================================================
- * Order Success & Email Confirmation View (Feature 1 & Feature 6)
- * Displays order confirmation, payment receipt details in INR,
- * shipping address, and direct link to the delivered invoice email.
- * =====================================================================
- */
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { CheckCircle2, Package, Mail, ExternalLink, MapPin, ArrowRight } from 'lucide-react';

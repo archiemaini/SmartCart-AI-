@@ -1,9 +1,3 @@
-/**
- * =====================================================================
- * SmartCart Client Single Page Application (SPA)
- * Route Configuration including AI Assistant, Recommendations & Admin RBAC
- * =====================================================================
- */
 import { Component, useEffect, useState } from 'react';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import { Lock, Loader2, AlertCircle } from 'lucide-react';

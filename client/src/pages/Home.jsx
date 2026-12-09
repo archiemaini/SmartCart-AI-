@@ -1,8 +1,3 @@
-/**
- * =====================================================================
- * Feature: Storefront Landing Page, Category Sidebar Filters & Hero Layout
- * =====================================================================
- */
 import { useEffect, useState, useMemo } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { SlidersHorizontal, PlusCircle, X, Sparkles, AlertCircle, RefreshCw, CheckSquare, Square, RotateCcw, Compass, ArrowRight } from 'lucide-react';
@@ -65,7 +60,7 @@ export default function Home() {
   const { user, isAuthenticated, loading: authLoading } = useAuth();
   const { items: cartItems, syncVersion, isSyncing } = useCart();
 
-  // State Management (Sessions 46-47)
+  // State Management 
   const [products, setProducts] = useState([]);
   const [recommendations, setRecommendations] = useState([]);
   const [recMeta, setRecMeta] = useState(null);
@@ -120,7 +115,7 @@ export default function Home() {
     }
   };
 
-  // Fetch products from MongoDB REST API (Sessions 27-28 & 38)
+  // Fetch products from MongoDB REST API 
   const fetchProducts = async () => {
     try {
       setLoading(true);
@@ -213,10 +208,7 @@ export default function Home() {
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
-      {/* ─────────────────────────────────────────────────────────────
-          HERO SECTION (Matches exact screenshot design & typography)
-          ───────────────────────────────────────────────────────────── */}
-      <section className="relative overflow-hidden rounded-3xl border border-neutral-200/70 bg-gradient-to-b from-[#fbfbfa] via-[#f4f9f6] to-[#faf9f7] p-8 sm:p-12 mb-10 shadow-xs">
+<section className="relative overflow-hidden rounded-3xl border border-neutral-200/70 bg-gradient-to-b from-[#fbfbfa] via-[#f4f9f6] to-[#faf9f7] p-8 sm:p-12 mb-10 shadow-xs">
         <div className="max-w-3xl">
           {/* Pill Badge */}
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-semibold border border-blue-200/70 mb-5 shadow-xs">
@@ -243,10 +235,7 @@ export default function Home() {
         <div className="absolute right-0 top-0 -mr-20 -mt-20 w-96 h-96 rounded-full bg-emerald-100/40 blur-3xl pointer-events-none" />
       </section>
 
-      {/* ─────────────────────────────────────────────────────────────
-          RECOMMENDED FOR YOU SECTION (Feature 4)
-          ───────────────────────────────────────────────────────────── */}
-      {recommendations.length > 0 && !hasActiveFilters && (
+{recommendations.length > 0 && !hasActiveFilters && (
         <section className="mb-12 p-6 rounded-3xl bg-linear-to-r from-emerald-50/60 via-teal-50/40 to-neutral-50 border border-emerald-100/80 shadow-xs">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-2">
@@ -285,10 +274,7 @@ export default function Home() {
         </section>
       )}
 
-      {/* ─────────────────────────────────────────────────────────────
-          TWO-COLUMN LAYOUT: FILTERS SIDEBAR + PRODUCTS GRID
-          ───────────────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
+<div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
         {/* Left Sidebar: FILTERS (Matches screenshot sidebar) */}
         <aside className="lg:col-span-1 space-y-6">
           <div className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-xs sticky top-24">

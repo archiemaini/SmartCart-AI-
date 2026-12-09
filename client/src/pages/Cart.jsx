@@ -1,11 +1,3 @@
-/**
- * =====================================================================
- * Shopping Cart & Checkout Page (Features 6, 7 & Core)
- * - Saved Delivery Address Selection & New Address Creation with Validation
- * - Real Razorpay Payment Gateway Integration (UPI, Credit/Debit Cards, Net Banking)
- * - Stock Availability Checks & Real-Time Total Calculations in INR (₹)
- * =====================================================================
- */
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -37,7 +29,7 @@ export default function Cart() {
   const { items, totals, setQty, removeItem, clearCart } = useCart();
   const { isAuthenticated, user, addAddress, updateAddress, deleteAddress } = useAuth();
 
-  // Address selection & form state (Feature 7)
+  // Address selection & form state 
   const [selectedAddressId, setSelectedAddressId] = useState('');
   const [showAddAddressModal, setShowAddAddressModal] = useState(false);
   const [editingAddressId, setEditingAddressId] = useState(null);
@@ -52,7 +44,7 @@ export default function Cart() {
     isDefault: true,
   });
 
-  // Payment Method selection (Feature 6)
+  // Payment Method selection 
   const [paymentMethod, setPaymentMethod] = useState('online'); // 'online' | 'cod'
   const [placing, setPlacing] = useState(false);
   const [savingAddress, setSavingAddress] = useState(false);
@@ -287,7 +279,7 @@ export default function Cart() {
         return;
       }
 
-      // 2. Online Payment via Razorpay Gateway (Feature 6)
+      // 2. Online Payment via Razorpay Gateway 
       const payConfig = await api.getPaymentConfig();
       const rzpOrder = await api.createPaymentOrder({
         amount: order.totalPrice,
@@ -491,10 +483,7 @@ export default function Cart() {
             ))}
           </div>
 
-          {/* ─────────────────────────────────────────────────────────────
-              DELIVERY ADDRESS MANAGEMENT (Feature 7)
-              ───────────────────────────────────────────────────────────── */}
-          <div className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-xs">
+<div className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-xs">
             <div className="flex items-center justify-between pb-4 border-b border-neutral-100 mb-4">
               <div className="flex items-center gap-2">
                 <MapPin size={18} className="text-emerald-700" />
@@ -602,10 +591,7 @@ export default function Cart() {
             )}
           </div>
 
-          {/* ─────────────────────────────────────────────────────────────
-              PAYMENT METHOD SELECTION (Feature 6)
-              ───────────────────────────────────────────────────────────── */}
-          <div className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-xs">
+<div className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-xs">
             <h2 className="text-base font-bold text-neutral-900 mb-4 pb-3 border-b border-neutral-100 flex items-center gap-2">
               <CreditCard size={18} className="text-emerald-700" />
               Choose Payment Method
@@ -749,10 +735,7 @@ export default function Cart() {
         </aside>
       </div>
 
-      {/* ─────────────────────────────────────────────────────────────
-          MODAL: ADD NEW DELIVERY ADDRESS (Feature 7)
-          ───────────────────────────────────────────────────────────── */}
-      {showAddAddressModal && (
+{showAddAddressModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs animate-pop-in">
           <div className="bg-white rounded-2xl border border-neutral-200 max-w-lg w-full p-6 shadow-2xl">
             <div className="flex items-center justify-between pb-3 border-b border-neutral-100 mb-4">
@@ -906,10 +889,7 @@ export default function Cart() {
         </div>
       )}
 
-      {/* ─────────────────────────────────────────────────────────────
-          MODAL: RAZORPAY UPI & CARD GATEWAY SIMULATOR (Feature 6)
-          ───────────────────────────────────────────────────────────── */}
-      {showSimulatedGateway && simulatedGatewayData && (
+{showSimulatedGateway && simulatedGatewayData && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-pop-in">
           <div className="bg-white rounded-2xl border border-neutral-200 max-w-md w-full overflow-hidden shadow-2xl">
             {/* Header */}

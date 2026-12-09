@@ -1,12 +1,3 @@
-/**
- * =====================================================================
- * Intelligent RAG (Retrieval-Augmented Generation) Pipeline (Feature 3)
- * - Dense Vector Embeddings & Cosine Similarity Vector Retrieval
- * - Access to the complete MongoDB Product Database
- * - Google Gemini LLM API integration with Fallback Reasoning Engine
- * - Natural language queries: budget filters, specs, camera, gaming, and side-by-side comparisons
- * =====================================================================
- */
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import Product from '../models/Product.js';
 import { searchAmazonAndPersist } from './amazonSearchService.js';

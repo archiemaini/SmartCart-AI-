@@ -1,10 +1,3 @@
-/**
- * =====================================================================
- * Orders Page: Comprehensive Customer Order History (Core Requirement)
- * Displays previous purchases with full item details, INR prices,
- * payment statuses, delivery addresses, and tracking badges.
- * =====================================================================
- */
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Package, Calendar, MapPin, CreditCard, ChevronRight, ShoppingBag, Clock, CheckCircle2, Truck, AlertCircle } from 'lucide-react';

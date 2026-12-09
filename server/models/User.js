@@ -1,7 +1,6 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcrypt';
 
-
 const addressSchema = new mongoose.Schema(
   {
     fullName: {
@@ -175,6 +174,5 @@ userSchema.methods.toPublicJSON = function () {
     createdAt: this.createdAt,
   };
 };
-
 
 export default mongoose.model('User', userSchema);

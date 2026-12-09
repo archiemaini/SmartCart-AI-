@@ -1,12 +1,3 @@
-/**
- * =====================================================================
- * Real-Time Amazon India Search & Dynamic Catalog Expansion Service
- * - Uses Rainforest API (amazon_domain=amazon.in) to fetch top 10
- *   authentic Amazon India listings with real INR prices & images
- * - Persists/upserts results into MongoDB so every search dynamically
- *   expands the SmartCart catalog
- * =====================================================================
- */
 import Product from '../models/Product.js';
 import { generateEmbedding, bumpCatalogVersion } from './ragService.js';
 import { classifyProduct, isValidShoppingQuery } from './catalogClassifier.js';

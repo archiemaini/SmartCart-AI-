@@ -1,9 +1,3 @@
-/**
- * =====================================================================
- * Order Management Routes: Inventory Management, Address Validation,
- * Order History, Admin Overview, and Status Updates
- * =====================================================================
- */
 import express from 'express';
 import Order from '../models/Order.js';
 import Product from '../models/Product.js';
@@ -27,7 +21,7 @@ router.post('/', protect, async (req, res, next) => {
       return res.status(400).json({ message: 'Order must contain at least one item' });
     }
 
-    // 2. Validate Complete Delivery Address (Feature 7)
+    // 2. Validate Complete Delivery Address 
     if (!shippingAddress) {
       return res.status(400).json({ message: 'Complete delivery address is required' });
     }

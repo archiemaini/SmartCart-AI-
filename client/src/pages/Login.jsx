@@ -1,8 +1,3 @@
-/**
- * =====================================================================
- * Feature: User Sign-In Form & Live Email Existence Verification
- * =====================================================================
- */
 import { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, CheckCircle2, KeyRound, Loader2, Lock, Mail, RotateCw, ShieldCheck, Sparkles } from 'lucide-react';

@@ -1,11 +1,3 @@
-/**
- * =====================================================================
- * User Registration Page (Feature 1 & Feature 7)
- * - Strict Email Validation during Signup
- * - Real Welcome Email Notification Trigger
- * - Optional Complete Delivery Address Collection during Signup
- * =====================================================================
- */
 import { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, Loader2, Lock, Mail, User, MapPin, CheckCircle2 } from 'lucide-react';

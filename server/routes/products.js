@@ -17,7 +17,6 @@ import {
 
 const router = express.Router();
 
-
 router.get('/', optionalAuth, async (req, res, next) => {
   try {
     const {
@@ -305,10 +304,6 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
   }
 });
 
-// ─────────────────────────────────────────────────────────────
-// Admin-Restricted Product Management APIs (Feature 5)
-// ─────────────────────────────────────────────────────────────
-
 /**
  * @route   POST /api/products
  * @desc    Add a new product with file upload or image URL
@@ -402,7 +397,6 @@ router.put('/:id', protect, adminOnly, upload.single('image'), async (req, res, 
     next(error);
   }
 });
-
 
 router.patch('/:id/stock', protect, adminOnly, async (req, res, next) => {
   try {

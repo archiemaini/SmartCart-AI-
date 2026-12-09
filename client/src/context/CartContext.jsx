@@ -1,10 +1,3 @@
-/**
- * =====================================================================
- * Shopping Cart Context with Persistent Storage (Feature 7 & Core)
- * Preserves cart items across sessions, logouts, and logins.
- * Syncs seamlessly between LocalStorage and MongoDB backend.
- * =====================================================================
- */
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { api, tokenStore } from '../lib/api';
 import { useAuth } from './AuthContext';
