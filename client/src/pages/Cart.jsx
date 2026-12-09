@@ -156,9 +156,6 @@ export default function Cart() {
     try {
       setSavingAddress(true);
       setError(null);
-      const addresses = await addAddress({
-        ...newAddr,
-        fullName: newAddr.fullName.trim(),
       const payload = {
         ...newAddr,
         fullName: newAddr.fullName.trim(),
