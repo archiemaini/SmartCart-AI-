@@ -96,9 +96,12 @@ export default function Home() {
   // Fetch recommendations from cart items or a bounded portion of recent searches
   const fetchRecommendations = async () => {
     try {
-      const recRes = isAuthenticated
-        ? await api.getRecommendations()
-        : await api.getCartRecommendations(cartItems, getBoundedSearchItems());
+      const recRes =
+        isAuthenticated && cartItems.length > 0
+          ? await api.getRecommendations()
+          : await api.getCartRecommendations(cartItems, getBoundedSearchItems(), {
+              cartEmpty: cartItems.length === 0,
+            });
       if ((recRes?.hasCartItems || recRes?.hasSearchSignals) && recRes?.topPicks?.length > 0) {
         setRecommendations(recRes.topPicks.slice(0, 4));
         setRecMeta({
@@ -251,13 +254,19 @@ export default function Home() {
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="text-base font-bold text-neutral-900">Recommended For You</h2>
-                  {recMeta?.type === 'cart' && (
+                  {recMeta?.type === 'cart' ? (
                     <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
                       Cart Match
                     </span>
-                  )}
+                  ) : recMeta?.type === 'search' ? (
+                    <span className="rounded-full bg-teal-100 px-2 py-0.5 text-[10px] font-bold text-teal-800">
+                      Search Match
+                    </span>
+                  ) : null}
                 </div>
-                <p className="text-xs text-neutral-500">{recMeta?.label || 'Curated exclusively from the products in your cart'}</p>
+                <p className="text-xs text-neutral-500">
+                  {recMeta?.label || 'Curated from a portion of your recent searched items'}
+                </p>
               </div>
             </div>
             <Link

@@ -45,9 +45,12 @@ export default function Recommendations() {
     try {
       setLoading(true);
       setError(null);
-      const res = isAuthenticated
-        ? await api.getRecommendations()
-        : await api.getCartRecommendations(cartItems, getBoundedSearchItems());
+      const res =
+        isAuthenticated && cartItems.length > 0
+          ? await api.getRecommendations()
+          : await api.getCartRecommendations(cartItems, getBoundedSearchItems(), {
+              cartEmpty: cartItems.length === 0,
+            });
       if (reqId === requestSeqRef.current) {
         setData(res);
       }

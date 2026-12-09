@@ -258,14 +258,19 @@ CRITICAL RULES:
  * Generate personalized recommendations from items currently in the user's cart,
  * or from a bounded portion of their recent searched items when the cart is empty.
  */
-export async function getPersonalizedRecommendations(userId, guestCartItems = null, guestSearchItems = null) {
+export async function getPersonalizedRecommendations(
+  userId,
+  guestCartItems = null,
+  guestSearchItems = null,
+  options = {}
+) {
   let rawCart = [];
   let recentSearches = [];
   let storedExploredCategories = [];
 
   if (userId) {
     const user = await User.findById(userId).populate('cart.product').lean();
-    rawCart = Array.isArray(user?.cart) ? user.cart : [];
+    rawCart = options.forceEmptyCart ? [] : Array.isArray(user?.cart) ? user.cart : [];
     recentSearches = Array.isArray(user?.activity?.searches) ? user.activity.searches.slice(0, 4) : [];
     storedExploredCategories = Array.isArray(user?.activity?.exploredCategories)
       ? user.activity.exploredCategories
@@ -275,7 +280,7 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
           .filter(Boolean)
           .slice(0, 5)
       : [];
-  } else if (Array.isArray(guestCartItems) && guestCartItems.length > 0) {
+  } else if (!options.forceEmptyCart && Array.isArray(guestCartItems) && guestCartItems.length > 0) {
     rawCart = guestCartItems;
   }
 
@@ -524,8 +529,8 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
     if (topPicks.length > 0) {
       complementaryGroups = [
         {
-          id: 'cart-matches',
-          title: 'Recommended For Your Cart',
+          id: hasCartItems ? 'cart-matches' : 'search-matches',
+          title: hasCartItems ? 'Recommended For Your Cart' : 'Recommended From Your Recent Searches',
           subtitle: `Based on ${cartItems.slice(0, 2).map((i) => `"${i.title.slice(0, 36)}"`).join(' & ')}`,
           products: topPicks.slice(0, 8),
         },

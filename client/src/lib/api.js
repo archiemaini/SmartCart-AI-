@@ -100,8 +100,12 @@ export const api = {
 
   // ── Personalized Recommendations (Cart + Bounded Search Signals) ──
   getRecommendations: () => request('/recommendations', { auth: true }),
-  getCartRecommendations: (items, searchItems = []) =>
-    request('/recommendations', { method: 'POST', body: { items, searchItems }, auth: true }),
+  getCartRecommendations: (items, searchItems = [], extra = {}) =>
+    request('/recommendations', {
+      method: 'POST',
+      body: { items, searchItems, ...extra },
+      auth: true,
+    }),
 
   // ── Orders & Inventory ──
   createOrder: (payload) => request('/orders', { method: 'POST', body: payload, auth: true }),
