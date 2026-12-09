@@ -197,7 +197,7 @@ export default function Orders() {
                             to={`/product/${item.product?._id || item.product}`}
                             className="font-semibold text-xs text-neutral-900 hover:text-emerald-700 transition line-clamp-1"
                           >
-                            {item.title}
+                            {item.title || 'Product'}
                           </Link>
                           <p className="text-[11px] text-neutral-500 mt-0.5">
                             Qty: <span className="font-semibold text-neutral-700">{item.qty}</span> · Price: {formatPrice(item.price)}
