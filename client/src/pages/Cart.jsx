@@ -25,6 +25,7 @@ import {
   X,
   Smartphone,
   Banknote,
+  Pencil,
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
@@ -34,11 +35,12 @@ import { formatPrice, handleImageError, INDIAN_STATES } from '../lib/format';
 export default function Cart() {
   const navigate = useNavigate();
   const { items, totals, setQty, removeItem, clearCart } = useCart();
-  const { isAuthenticated, user, addAddress } = useAuth();
+  const { isAuthenticated, user, addAddress, updateAddress, deleteAddress } = useAuth();
 
   // Address selection & form state (Feature 7)
   const [selectedAddressId, setSelectedAddressId] = useState('');
   const [showAddAddressModal, setShowAddAddressModal] = useState(false);
+  const [editingAddressId, setEditingAddressId] = useState(null);
   const [newAddr, setNewAddr] = useState({
     fullName: user?.name || '',
     mobileNumber: '',
@@ -157,21 +159,77 @@ export default function Cart() {
       const addresses = await addAddress({
         ...newAddr,
         fullName: newAddr.fullName.trim(),
+      const payload = {
+        ...newAddr,
+        fullName: newAddr.fullName.trim(),
         mobileNumber: cleanMobile,
         houseNo: newAddr.houseNo.trim(),
         street: newAddr.street.trim(),
         city: newAddr.city.trim(),
         pinCode: cleanPin,
-      });
+      };
+      const addresses = editingAddressId
+        ? await updateAddress(editingAddressId, payload)
+        : await addAddress(payload);
       if (addresses && addresses.length > 0) {
-        const newest = addresses[addresses.length - 1];
-        setSelectedAddressId(newest._id);
+        if (editingAddressId) {
+          setSelectedAddressId(editingAddressId);
+        } else {
+          const newest = addresses[addresses.length - 1];
+          setSelectedAddressId(newest._id);
+        }
       }
+      setEditingAddressId(null);
       setShowAddAddressModal(false);
     } catch (err) {
       setModalError(err.message || 'Failed to save address. Please try again.');
     } finally {
       setSavingAddress(false);
+    }
+  }
+
+  function openAddAddressModal() {
+    setEditingAddressId(null);
+    setModalError(null);
+    setNewAddr({
+      fullName: user?.name || '',
+      mobileNumber: '',
+      houseNo: '',
+      street: '',
+      city: '',
+      state: 'Punjab',
+      pinCode: '',
+      isDefault: true,
+    });
+    setShowAddAddressModal(true);
+  }
+
+  function openEditAddressModal(addr) {
+    setEditingAddressId(addr._id);
+    setModalError(null);
+    setNewAddr({
+      fullName: addr.fullName || '',
+      mobileNumber: addr.mobileNumber || '',
+      houseNo: addr.houseNo || '',
+      street: addr.street || '',
+      city: addr.city || '',
+      state: addr.state || 'Punjab',
+      pinCode: addr.pinCode || '',
+      isDefault: Boolean(addr.isDefault),
+    });
+    setShowAddAddressModal(true);
+  }
+
+  async function handleDeleteAddress(addrId) {
+    if (!window.confirm('Delete this saved address?')) return;
+    try {
+      const remaining = await deleteAddress(addrId);
+      if (selectedAddressId === addrId) {
+        const next = remaining?.find((a) => a.isDefault) || remaining?.[0];
+        setSelectedAddressId(next?._id || '');
+      }
+    } catch (err) {
+      setError(err.message || 'Failed to delete address');
     }
   }
 
@@ -452,8 +510,7 @@ export default function Cart() {
                     navigate('/login?redirect=/cart');
                     return;
                   }
-                  setModalError(null);
-                  setShowAddAddressModal(true);
+                  openAddAddressModal();
                 }}
                 className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800 transition"
               >
@@ -497,6 +554,31 @@ export default function Cart() {
                         <p>{addr.houseNo}, {addr.street}</p>
                         <p>{addr.city}, {addr.state} - <span className="font-semibold">{addr.pinCode}</span></p>
                         <p className="text-[11px] text-neutral-500">📞 +91 {addr.mobileNumber}</p>
+                      </div>
+
+                      <div className="mt-3 pl-6 flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            openEditAddressModal(addr);
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-800"
+                        >
+                          <Pencil size={12} /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            handleDeleteAddress(addr._id);
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:text-red-700"
+                        >
+                          <Trash2 size={12} /> Delete
+                        </button>
                       </div>
                     </label>
                   );
@@ -562,9 +644,6 @@ export default function Cart() {
                     <Smartphone size={14} className="text-emerald-700" />
                     <span className="text-[11px] font-semibold text-neutral-700">UPI Instant 0% Fee</span>
                   </div>
-                  <p className="text-[10px] text-emerald-800/80 mt-1.5">
-                    Test Mode UPI: enter <code className="font-mono font-semibold">success@razorpay</code> (QR scanning only works in Live Mode).
-                  </p>
                 </div>
               </label>
 
@@ -681,7 +760,7 @@ export default function Cart() {
           <div className="bg-white rounded-2xl border border-neutral-200 max-w-lg w-full p-6 shadow-2xl">
             <div className="flex items-center justify-between pb-3 border-b border-neutral-100 mb-4">
               <h3 className="text-sm font-bold text-neutral-900 flex items-center gap-2">
-                <MapPin size={16} className="text-emerald-700" /> Add New Delivery Address
+                <MapPin size={16} className="text-emerald-700" /> {editingAddressId ? 'Edit Delivery Address' : 'Add New Delivery Address'}
               </h3>
               <button
                 type="button"
@@ -821,7 +900,7 @@ export default function Cart() {
                       <Loader2 size={13} className="animate-spin" /> Saving...
                     </>
                   ) : (
-                    'Save Address'
+                    editingAddressId ? 'Update Address' : 'Save Address'
                   )}
                 </button>
               </div>
