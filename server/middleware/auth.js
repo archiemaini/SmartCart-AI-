@@ -1,8 +1,3 @@
-/**
- * =====================================================================
- * Authentication & Role-Based Access Control (RBAC) Middleware
- * =====================================================================
- */
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 

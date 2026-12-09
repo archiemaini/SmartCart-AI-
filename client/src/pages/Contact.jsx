@@ -1,8 +1,3 @@
-/**
- * =====================================================================
- * Contact Us & Support Desk Page
- * =====================================================================
- */
 import { useState } from 'react';
 import { Mail, Phone, MapPin, Send, MessageSquare, CheckCircle2, Clock } from 'lucide-react';
 

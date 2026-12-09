@@ -1,8 +1,3 @@
-/**
- * =====================================================================
- * Feature: User Sign-In Form & Live Email Existence Verification
- * =====================================================================
- */
 import { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, CheckCircle2, KeyRound, Loader2, Lock, Mail, RotateCw, ShieldCheck, Sparkles } from 'lucide-react';
@@ -14,8 +9,10 @@ export default function Login() {
   const location = useLocation();
   const { login, verifyLoginOtp, resendLoginOtp } = useAuth();
 
-  const [step, setStep] = useState('credentials'); // 'credentials' | 'otp'
+  const [step, setStep] = useState('credentials'); // 'credentials' | 'otp' | 'forgot'
   const [form, setForm] = useState({ email: '', password: '' });
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotStatus, setForgotStatus] = useState(null); // { type: 'success' | 'error', message: string }
   const [otp, setOtp] = useState('');
   const [otpMessage, setOtpMessage] = useState('');
   const [otpCountdown, setOtpCountdown] = useState(0);
@@ -140,6 +137,86 @@ export default function Login() {
   }
 
   // OTP Step View
+  async function onForgotSubmit(e) {
+    e.preventDefault();
+    const targetEmail = (forgotEmail || form.email).trim();
+    if (!targetEmail) {
+      setForgotStatus({ type: 'error', message: 'Please enter your registered email address.' });
+      return;
+    }
+    setBusy(true);
+    setForgotStatus(null);
+    try {
+      const res = await api.forgotPassword(targetEmail);
+      setForm((prev) => ({ ...prev, email: targetEmail, password: '' }));
+      setForgotStatus({
+        type: 'success',
+        message: res.message || `Temporary password sent to ${targetEmail}.`,
+      });
+    } catch (err) {
+      setForgotStatus({ type: 'error', message: err.message || 'Could not send temporary password.' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (step === 'forgot') {
+    return (
+      <AuthShell
+        icon={KeyRound}
+        title="Forgot Password?"
+        subtitle="Enter your registered email and we'll send a temporary password to sign in."
+      >
+        <form onSubmit={onForgotSubmit} className="space-y-4">
+          <Field
+            icon={Mail}
+            type="email"
+            label="Registered Email"
+            value={forgotEmail}
+            autoComplete="email"
+            onChange={(v) => {
+              setForgotEmail(v);
+              if (forgotStatus) setForgotStatus(null);
+            }}
+          />
+
+          {forgotStatus && (
+            <p
+              className={`flex items-start gap-2 rounded-lg px-3 py-2.5 text-xs border ${
+                forgotStatus.type === 'success'
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-rose-50 text-rose-700 border-rose-200'
+              }`}
+            >
+              {forgotStatus.type === 'success' ? (
+                <CheckCircle2 size={14} className="mt-0.5 shrink-0" />
+              ) : (
+                <AlertCircle size={14} className="mt-0.5 shrink-0" />
+              )}
+              <span>{forgotStatus.message}</span>
+            </p>
+          )}
+
+          <button type="submit" disabled={busy} className="btn-primary w-full">
+            {busy && <Loader2 size={16} className="animate-spin" />}
+            {busy ? 'Sending Temporary Password…' : 'Send Temporary Password'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setStep('credentials');
+              setError(null);
+            }}
+            className="flex items-center justify-center gap-1.5 w-full text-xs text-muted hover:text-ink pt-1 transition-colors"
+          >
+            <ArrowLeft size={13} /> Back to Sign In
+          </button>
+        </form>
+      </AuthShell>
+    );
+  }
+
   if (step === 'otp') {
     return (
       <AuthShell
@@ -257,6 +334,20 @@ export default function Login() {
             if (error) setError(null);
           }}
         />
+
+        <div className="flex justify-end -mt-2">
+          <button
+            type="button"
+            onClick={() => {
+              setForgotEmail(form.email);
+              setForgotStatus(null);
+              setStep('forgot');
+            }}
+            className="text-xs font-semibold text-brand-600 hover:text-brand-700 transition-colors"
+          >
+            Forgot password?
+          </button>
+        </div>
 
         {error && (
           <p className="flex items-start gap-2 rounded-lg bg-rose-50 px-3 py-2.5 text-xs text-rose-700 border border-rose-200">

@@ -1,8 +1,3 @@
-/**
- * =====================================================================
- * Feature: Multer Disk Storage & Image Upload Validation
- * =====================================================================
- */
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
@@ -19,7 +14,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const uploadsDir = path.join(__dirname, '..', 'uploads');
 
-// Ensure upload directory exists using fs module (Session 33)
+// Ensure upload directory exists using fs module 
 if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 }

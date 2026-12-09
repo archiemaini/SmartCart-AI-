@@ -1,13 +1,3 @@
-/**
- * =====================================================================
- * Storefront Navigation Bar
- * Features:
- * - Search with URL syncing
- * - Personalized Recommendations Shortcut
- * - Admin Panel Link for Authorized Admin Role (Feature 5)
- * - Cart Counter & Persistent Session Dropdown
- * =====================================================================
- */
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -142,8 +132,6 @@ export default function Navbar() {
             <span className="hidden md:inline">Admin Panel</span>
           </NavLink>
         )}
-
-
 
         {/* Shopping Cart Link */}
         <Link

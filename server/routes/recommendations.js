@@ -19,9 +19,15 @@ router.get('/', optionalAuth, async (req, res, next) => {
 router.post('/', optionalAuth, async (req, res, next) => {
   try {
     const userId = req.user?._id || null;
+    const forceEmptyCart = Boolean(req.body?.cartEmpty);
     const guestItems = !userId && Array.isArray(req.body?.items) ? req.body.items : null;
-    const guestSearchItems = !userId && Array.isArray(req.body?.searchItems) ? req.body.searchItems : null;
-    const recommendations = await getPersonalizedRecommendations(userId, guestItems, guestSearchItems);
+    const guestSearchItems = Array.isArray(req.body?.searchItems) ? req.body.searchItems : null;
+    const recommendations = await getPersonalizedRecommendations(
+      userId,
+      guestItems,
+      guestSearchItems,
+      { forceEmptyCart }
+    );
     res.json(recommendations);
   } catch (error) {
     next(error);

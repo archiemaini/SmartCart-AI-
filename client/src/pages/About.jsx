@@ -1,8 +1,3 @@
-/**
- * =====================================================================
- * About SmartCart Page
- * =====================================================================
- */
 import { Sparkles, Bot, ShieldCheck, Zap, HeartHandshake, Award, ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 

@@ -1,8 +1,3 @@
-/**
- * =====================================================================
- * Security & Trust Page
- * =====================================================================
- */
 import { ShieldCheck, Lock, Key, CreditCard, RefreshCw, CheckCircle2, AlertTriangle, ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 

@@ -1,10 +1,3 @@
-/**
- * =====================================================================
- * SmartCart Client API Service Layer
- * Supports: Auth, Addresses, Products, Admin RBAC, RAG Chat,
- * Razorpay Payment Gateway, and Personalized Recommendations
- * =====================================================================
- */
 const BASE_URL = import.meta.env.VITE_API_URL || '/api';
 const TOKEN_KEY = 'smartcart_token';
 
@@ -53,23 +46,26 @@ export const api = {
   login: (payload) => request('/auth/login', { method: 'POST', body: payload }),
   verifyLoginOtp: (payload) => request('/auth/verify-login-otp', { method: 'POST', body: payload }),
   resendLoginOtp: (email) => request('/auth/resend-login-otp', { method: 'POST', body: { email } }),
+  forgotPassword: (email) => request('/auth/forgot-password', { method: 'POST', body: { email } }),
+  changePassword: (newPassword) =>
+    request('/auth/change-password', { method: 'POST', body: { newPassword }, auth: true }),
   checkEmail: (email, context = 'login') =>
     request(`/auth/check-email?email=${encodeURIComponent(email)}&context=${context}&_t=${Date.now()}`),
   me: () => request('/auth/me', { auth: true }),
   updateProfile: (payload) => request('/auth/profile', { method: 'PUT', body: payload, auth: true }),
   getRecentEmails: () => request('/auth/recent-emails'),
 
-  // ── Delivery Address Management (Feature 7) ──
+  // ── Delivery Address Management  ──
   getAddresses: () => request('/auth/addresses', { auth: true }),
   addAddress: (payload) => request('/auth/addresses', { method: 'POST', body: payload, auth: true }),
   updateAddress: (id, payload) => request(`/auth/addresses/${id}`, { method: 'PUT', body: payload, auth: true }),
   deleteAddress: (id) => request(`/auth/addresses/${id}`, { method: 'DELETE', auth: true }),
 
-  // ── Cart Persistence (Core Requirement) ──
+  // ── Cart Persistence  ──
   getCart: () => request('/auth/cart', { auth: true }),
   syncCart: (items) => request('/auth/cart', { method: 'PUT', body: { items }, auth: true }),
 
-  // ── Products Catalog (Feature 2) ──
+  // ── Products Catalog  ──
   getProducts: (params = {}) => {
     const query = new URLSearchParams();
     if (params.search) query.set('search', params.search);
@@ -86,19 +82,23 @@ export const api = {
   syncPublic: () => request('/products/sync-public', { method: 'POST', auth: true }),
   getProduct: (id) => request(`/products/${id}`, { auth: true }),
 
-  // ── Admin Product Management (Feature 5) ──
+  // ── Admin Product Management  ──
   createProduct: (formData) => request('/products', { method: 'POST', body: formData, isFormData: true, auth: true }),
   updateProduct: (id, formData) => request(`/products/${id}`, { method: 'PUT', body: formData, isFormData: true, auth: true }),
   updateStock: (id, countInStock) => request(`/products/${id}/stock`, { method: 'PATCH', body: { countInStock }, auth: true }),
   deleteProduct: (id) => request(`/products/${id}`, { method: 'DELETE', auth: true }),
 
-  // ── AI RAG Shopping Assistant (Feature 3) ──
+  // ── AI RAG Shopping Assistant  ──
   chat: (message, history = []) => request('/chat', { method: 'POST', body: { message, history } }),
 
   // ── Personalized Recommendations (Cart + Bounded Search Signals) ──
   getRecommendations: () => request('/recommendations', { auth: true }),
-  getCartRecommendations: (items, searchItems = []) =>
-    request('/recommendations', { method: 'POST', body: { items, searchItems }, auth: true }),
+  getCartRecommendations: (items, searchItems = [], extra = {}) =>
+    request('/recommendations', {
+      method: 'POST',
+      body: { items, searchItems, ...extra },
+      auth: true,
+    }),
 
   // ── Orders & Inventory ──
   createOrder: (payload) => request('/orders', { method: 'POST', body: payload, auth: true }),
@@ -117,7 +117,7 @@ export const api = {
   updateUser: (id, payload) => request(`/users/${id}`, { method: 'PUT', body: payload, auth: true }),
   deleteUser: (id) => request(`/users/${id}`, { method: 'DELETE', auth: true }),
 
-  // ── Payment Gateway Integration (Feature 6) ──
+  // ── Payment Gateway Integration  ──
   getPaymentConfig: () => request('/payment/config'),
   createPaymentOrder: (payload) => request('/payment/create-order', { method: 'POST', body: payload, auth: true }),
   verifyPayment: (payload) => request('/payment/verify', { method: 'POST', body: payload, auth: true }),

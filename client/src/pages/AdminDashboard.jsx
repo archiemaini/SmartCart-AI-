@@ -1,14 +1,3 @@
-/**
- * =====================================================================
- * Admin Dashboard & Product Management Panel (Feature 5)
- * Role-Based Access Control: Restricted to Authorized Admin Accounts
- * Capabilities:
- * - Add, Update & Delete Products
- * - Full Inventory View & Stock Management
- * - Customer Orders Overview & Status Management
- * - Real Product API One-Click Synchronization
- * =====================================================================
- */
 import { useEffect, useState, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {

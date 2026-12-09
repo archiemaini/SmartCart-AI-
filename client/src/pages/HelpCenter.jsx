@@ -1,8 +1,3 @@
-/**
- * =====================================================================
- * Help Center & Frequently Asked Questions (FAQ) Page
- * =====================================================================
- */
 import { useState } from 'react';
 import { HelpCircle, Search, ChevronDown, ChevronUp, MessageSquare, Shield, CreditCard, Truck, RefreshCw, Mail } from 'lucide-react';
 import { Link } from 'react-router-dom';

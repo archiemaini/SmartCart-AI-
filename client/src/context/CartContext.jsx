@@ -1,10 +1,3 @@
-/**
- * =====================================================================
- * Shopping Cart Context with Persistent Storage (Feature 7 & Core)
- * Preserves cart items across sessions, logouts, and logins.
- * Syncs seamlessly between LocalStorage and MongoDB backend.
- * =====================================================================
- */
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { api, tokenStore } from '../lib/api';
 import { useAuth } from './AuthContext';
@@ -12,11 +5,11 @@ import { useAuth } from './AuthContext';
 const CartContext = createContext(null);
 const STORAGE_KEY = 'smartcart.cart.v2';
 
-const TAX_RATE = 0.18; // 18% GST
-const FREE_SHIPPING_THRESHOLD = 500; // Free shipping over ₹500
-const FLAT_SHIPPING = 50; // ₹50 flat rate
+const GST = 0.18; 
+const FREE_SHIPPING_THRESHOLD = 500; 
+const FLAT_SHIPPING = 50; 
 
-const MAX_QTY_PER_PRODUCT = 5; // Strict customer purchase limit per item
+const MAX_QTY_PER_PRODUCT = 5; 
 
 function toLine(product, qty) {
   const stock = product.countInStock !== undefined ? product.countInStock : 99;
@@ -123,7 +116,7 @@ export function CartProvider({ children }) {
   const hydratedUserRef = useRef(undefined);
   const lastSyncedHashRef = useRef('');
 
-  // Hydrate strictly user-specific cart upon session start, login, account switch, or logout
+  // user-specific cart upon session start, login, account switch, or logout
   useEffect(() => {
     if (authLoading) return;
     let cancelled = false;
@@ -163,7 +156,7 @@ export function CartProvider({ children }) {
           mergedMap.set(String(sItem._id), sItem);
         }
 
-        // Only merge guest items if transitioning directly from guest -> logged in
+        
         if (prevUserId === null || prevUserId === undefined) {
           const guestItems = readStoredCart(`${STORAGE_KEY}.guest`);
           for (const gItem of guestItems) {
@@ -210,7 +203,7 @@ export function CartProvider({ children }) {
     };
   }, [userId, authLoading]);
 
-  // Save to user-scoped LocalStorage and sync immediately to MongoDB whenever cart changes
+  // Save to user-scoped LocalStorage and sync  to MongoDB 
   useEffect(() => {
     if (authLoading) return;
 
@@ -273,7 +266,17 @@ export function CartProvider({ children }) {
   const clearCart = useCallback(() => {
     dispatch({ type: 'CLEAR' });
     if (userId && tokenStore.get()) {
-      api.syncCart([]).then(() => setSyncVersion((v) => v + 1)).catch(() => {});
+      setIsSyncing(true);
+      api
+        .syncCart([])
+        .then(() => {
+          lastSyncedHashRef.current = cartFingerprint([]);
+        })
+        .catch(() => {})
+        .finally(() => {
+          setIsSyncing(false);
+          setSyncVersion((v) => v + 1);
+        });
     }
   }, [userId]);
   const dismissNotice = useCallback(() => setNotice(null), []);
@@ -281,7 +284,7 @@ export function CartProvider({ children }) {
   const totals = useMemo(() => {
     const itemsPrice = items.reduce((sum, i) => sum + i.price * i.qty, 0);
     const shippingPrice = itemsPrice === 0 || itemsPrice >= FREE_SHIPPING_THRESHOLD ? 0 : FLAT_SHIPPING;
-    const taxPrice = Math.round(itemsPrice * TAX_RATE);
+    const taxPrice = Math.round(itemsPrice * GST);
     const totalPrice = itemsPrice + shippingPrice + taxPrice;
 
     return {
@@ -318,6 +321,6 @@ export function CartProvider({ children }) {
 
 export function useCart() {
   const ctx = useContext(CartContext);
-  if (!ctx) throw new Error('useCart must be used inside a <CartProvider>');
+  if (!ctx) throw new Error('useCart should be used inside a <CartProvider>');
   return ctx;
 }

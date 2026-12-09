@@ -1,12 +1,3 @@
-/**
- * =====================================================================
- * Intelligent AI Shopping Assistant Chatbot (Feature 3)
- * - RAG Vector Search & Product Consultant
- * - Direct In-Chat Product Cards with Add to Cart & Buy Now Checkout
- * - Side-by-Side Product Comparison Rendering
- * - Preset Prompt Quick Chips
- * =====================================================================
- */
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {

@@ -1,8 +1,3 @@
-/**
- * =====================================================================
- * Feature: Product Detail View, Image Zoom, Pricing & Related Suggestions
- * =====================================================================
- */
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Check, Loader2, Minus, Plus, ShieldCheck, ShoppingCart, Truck, Tag } from 'lucide-react';

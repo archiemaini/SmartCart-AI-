@@ -1,10 +1,3 @@
-/**
- * =====================================================================
- * Cart-Only Personalized Product Recommendations Page (Feature 4)
- * Curated exclusively from the products currently in the user's cart.
- * Updates dynamically whenever cart items or user session changes.
- * =====================================================================
- */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -45,9 +38,12 @@ export default function Recommendations() {
     try {
       setLoading(true);
       setError(null);
-      const res = isAuthenticated
-        ? await api.getRecommendations()
-        : await api.getCartRecommendations(cartItems, getBoundedSearchItems());
+      const res =
+        isAuthenticated && cartItems.length > 0
+          ? await api.getRecommendations()
+          : await api.getCartRecommendations(cartItems, getBoundedSearchItems(), {
+              cartEmpty: cartItems.length === 0,
+            });
       if (reqId === requestSeqRef.current) {
         setData(res);
       }

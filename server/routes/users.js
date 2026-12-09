@@ -1,4 +1,3 @@
-
 import express from 'express';
 import bcrypt from 'bcrypt';
 import User from '../models/User.js';
@@ -13,7 +12,6 @@ function isValidEmail(email) {
   const regex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
   return regex.test(email.trim()) && email.trim().length <= 254;
 }
-
 
 router.get('/', protect, adminOnly, async (req, res, next) => {
   try {
@@ -69,7 +67,6 @@ router.get('/', protect, adminOnly, async (req, res, next) => {
     next(error);
   }
 });
-
 
 router.post('/', protect, adminOnly, async (req, res, next) => {
   try {
@@ -181,7 +178,6 @@ router.put('/:id', protect, adminOnly, async (req, res, next) => {
     next(error);
   }
 });
-
 
 router.delete('/:id', protect, adminOnly, async (req, res, next) => {
   try {

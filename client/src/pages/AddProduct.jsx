@@ -1,8 +1,3 @@
-/**
- * =====================================================================
- * Feature: Add Product Page with Multer File Picker & Preview
- * =====================================================================
- */
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Upload, PlusCircle, ArrowLeft, Image as ImageIcon, CheckCircle, AlertCircle } from 'lucide-react';
@@ -19,7 +14,7 @@ import { api } from '../lib/api';
 export default function AddProduct() {
   const navigate = useNavigate();
 
-  // Multiple state variables using useState() (Session 46-47)
+  // Multiple state variables using useState() 
   const [title, setTitle] = useState('');
   const [brand, setBrand] = useState('');
   const [category, setCategory] = useState('Electronics');
@@ -36,7 +31,7 @@ export default function AddProduct() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  // Event handler for file selection (Session 48)
+  // Event handler for file selection 
   const handleFileChange = (e) => {
     const file = e.target.files[0];
     if (file) {
@@ -46,13 +41,13 @@ export default function AddProduct() {
     }
   };
 
-  // Form submission handler with async/await and FormData (Sessions 27-28 & 40)
+  // Form submission handler with async/await and FormData 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setSuccess('');
 
-    // Validation (Session 48)
+    // Validation 
     if (!title.trim()) return setError('Product title is required');
     if (!price || Number(price) <= 0) return setError('Valid price is required');
     if (uploadMode === 'file' && !imageFile) return setError('Please choose an image to upload via Multer');
@@ -61,7 +56,7 @@ export default function AddProduct() {
     try {
       setLoading(true);
 
-      // Using FormData to send multipart/form-data for Multer upload (Session 40)
+      // Using FormData to send multipart/form-data for Multer upload 
       const formData = new FormData();
       formData.append('title', title);
       formData.append('brand', brand || 'Generic');

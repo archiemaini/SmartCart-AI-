@@ -1,9 +1,3 @@
-/**
- * =====================================================================
- * Order Model with Complete Shipping Address, Payment Gateway Details,
- * Status Tracking, and Populated Relations
- * =====================================================================
- */
 import mongoose from 'mongoose';
 
 const orderItemSchema = new mongoose.Schema(
@@ -33,7 +27,7 @@ const orderSchema = new mongoose.Schema(
       required: true,
       validate: [(v) => Array.isArray(v) && v.length > 0, 'Order must contain at least one item'],
     },
-    // Complete Delivery Address (Feature 7)
+    // Complete Delivery Address 
     shippingAddress: {
       fullName: { type: String, required: true },
       mobileNumber: { type: String, required: true },
@@ -54,7 +48,7 @@ const orderSchema = new mongoose.Schema(
       enum: ['Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled'],
       default: 'Confirmed',
     },
-    // Payment Gateway Details (Feature 6)
+    // Payment Gateway Details 
     paymentMethod: {
       type: String,
       default: 'Cash on Delivery',
