@@ -231,7 +231,10 @@ export default function Cart() {
       return;
     }
 
-    if (items.length === 0) return;
+    if (items.length === 0) {
+      setError('Your cart is empty. Add items before checking out.');
+      return;
+    }
 
     // Validate quantities against max 5 purchase limit and available stock
     for (const it of items) {

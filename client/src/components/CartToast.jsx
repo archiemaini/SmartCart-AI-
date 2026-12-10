@@ -21,7 +21,7 @@ export default function CartToast() {
         <CheckCircle2 size={20} className="shrink-0 text-brand-600" />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold text-heading">Added to cart</p>
-          <p className="truncate text-xs text-muted">{notice.title}</p>
+          <p className="truncate text-xs text-muted">{notice.title || 'Your item'}</p>
         </div>
         <Link
           to="/cart"
