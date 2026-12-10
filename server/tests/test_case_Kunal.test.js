@@ -128,6 +128,7 @@ describe('SmartCart Product & Payment Tests (test_case_Kunal)', () => {
     ordersStore.length = 0;
     idSeq = 1;
     delete process.env.RAZORPAY_KEY_ID;
+
     delete process.env.RAZORPAY_KEY_SECRET;
     jest.clearAllMocks();
   });
