@@ -8,7 +8,7 @@ import { sendOrderConfirmationEmail } from '../services/emailService.js';
 
 const router = express.Router();
 
-// Dynamic Razorpay client helper
+
 function getRazorpayClient() {
   const keyId = process.env.RAZORPAY_KEY_ID?.trim();
   const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
@@ -26,11 +26,6 @@ function getRazorpayClient() {
   return { razorpay: null, keyId: keyId || 'rzp_test_smartcart_sandbox', keySecret: null, isLiveGateway: false };
 }
 
-/**
- * @route   GET /api/payment/config
- * @desc    Get Razorpay public Key ID and status
- * @access  Public
- */
 router.get('/config', (req, res) => {
   const { keyId, isLiveGateway } = getRazorpayClient();
   res.json({
@@ -41,11 +36,6 @@ router.get('/config', (req, res) => {
   });
 });
 
-/**
- * @route   POST /api/payment/create-order
- * @desc    Create a new payment order with Razorpay in INR (paise)
- * @access  Private
- */
 router.post('/create-order', protect, async (req, res, next) => {
   try {
     const { amount, orderId } = req.body;
@@ -92,12 +82,7 @@ router.post('/create-order', protect, async (req, res, next) => {
   }
 });
 
-/**
- * @route   POST /api/payment/verify
- * @desc    Verify Razorpay payment signature, update order payment status,
- *          decrease product stock automatically, and send confirmation email
- * @access  Private
- */
+
 router.post('/verify', protect, async (req, res, next) => {
   try {
     const {
@@ -148,7 +133,7 @@ router.post('/verify', protect, async (req, res, next) => {
       return res.status(400).json({ message: 'Payment verification failed' });
     }
 
-    // Update Order payment status
+    
     order.isPaid = true;
     order.paidAt = new Date();
     order.paymentStatus = 'Completed';
@@ -169,7 +154,6 @@ router.post('/verify', protect, async (req, res, next) => {
 
     await order.save();
 
-    // Inventory Management: Ensure stock is decremented if not already deducted at order creation
     if (!order.stockDeducted) {
       for (const item of order.items) {
         if (item.product) {
@@ -182,7 +166,7 @@ router.post('/verify', protect, async (req, res, next) => {
       await order.save();
     }
 
-    // Send real Order Confirmation Email 
+    
     sendOrderConfirmationEmail({ order, user: req.user }).catch((err) =>
       console.warn(`[Payment] Email notification error: ${err.message}`)
     );
@@ -196,11 +180,7 @@ router.post('/verify', protect, async (req, res, next) => {
   }
 });
 
-/**
- * @route   POST /api/payment/failed
- * @desc    Handle failed or cancelled payment and restore reserved inventory
- * @access  Private
- */
+
 router.post('/failed', protect, async (req, res, next) => {
   try {
     const { orderId, reason } = req.body;
