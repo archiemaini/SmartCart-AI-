@@ -240,7 +240,7 @@ CRITICAL RULES:
 }
 
 
-export async function getPersonalizedRecommendations(userId, guestCartItems = null, guestSearchItems = null) {
+export async function getPersonalizedRecommendations(userId, guestCartItems = null, guestSearchItems = null, options = {}) {
   let rawCart = [];
   let recentSearches = [];
   let storedExploredCategories = [];
