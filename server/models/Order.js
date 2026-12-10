@@ -27,7 +27,7 @@ const orderSchema = new mongoose.Schema(
       required: true,
       validate: [(v) => Array.isArray(v) && v.length > 0, 'Order must contain at least one item'],
     },
-    // Complete Delivery Address 
+    
     shippingAddress: {
       fullName: { type: String, required: true },
       mobileNumber: { type: String, required: true },
@@ -42,13 +42,13 @@ const orderSchema = new mongoose.Schema(
     shippingPrice: { type: Number, required: true, default: 0 },
     taxPrice: { type: Number, required: true, default: 0 },
     totalPrice: { type: Number, required: true, default: 0 },
-    // Order Status
+   
     status: {
       type: String,
       enum: ['Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled'],
       default: 'Confirmed',
     },
-    // Payment Gateway Details 
+    
     paymentMethod: {
       type: String,
       default: 'Cash on Delivery',

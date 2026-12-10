@@ -2,13 +2,10 @@ import { Link } from 'react-router-dom';
 import { CheckCircle2, X } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 
-/**
- * Confirmation for cart adds. Matters most for adds made from the chat widget,
- * where the panel covers the cart icon in the navbar.
- */
+
 export default function CartToast() {
   const { notice, dismissNotice } = useCart();
-
+  const productTitle = notice?.title?.trim() || 'Your item';
   if (!notice) return null;
 
   return (
@@ -21,7 +18,7 @@ export default function CartToast() {
         <CheckCircle2 size={20} className="shrink-0 text-brand-600" />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold text-heading">Added to cart</p>
-          <p className="truncate text-xs text-muted">{notice.title || 'Your item'}</p>
+          <p className="truncate text-xs text-muted">{productTitle}</p>
         </div>
         <Link
           to="/cart"

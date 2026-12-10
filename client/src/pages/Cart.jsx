@@ -57,7 +57,7 @@ export default function Cart() {
   const [simulatedMethod, setSimulatedMethod] = useState('upi'); // 'upi' | 'card' | 'netbanking'
   const [upiId, setUpiId] = useState('shopper@okaxis');
 
-  // Set default address upon loading and isolate addresses strictly per user ID
+
   useEffect(() => {
     if (user?.addresses && user.addresses.length > 0) {
       const def = user.addresses.find((a) => a.isDefault) || user.addresses[0];
@@ -231,10 +231,10 @@ export default function Cart() {
       return;
     }
 
-    if (items.length === 0) {
-      setError('Your cart is empty. Add items before checking out.');
-      return;
-    }
+    if (items.length === 0){
+        setError('Your cart is empty. Add items before checkout.');
+        return;
+    } 
 
     // Validate quantities against max 5 purchase limit and available stock
     for (const it of items) {

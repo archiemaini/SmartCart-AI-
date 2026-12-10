@@ -16,12 +16,12 @@ router.post('/', protect, async (req, res, next) => {
   try {
     const { items, shippingAddress, paymentMethod = 'Cash on Delivery' } = req.body;
 
-    // 1. Verify items array
+    
     if (!items || !Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ message: 'Order must contain at least one item' });
     }
 
-    // 2. Validate Complete Delivery Address 
+    
     if (!shippingAddress) {
       return res.status(400).json({ message: 'Complete delivery address is required' });
     }
@@ -41,7 +41,7 @@ router.post('/', protect, async (req, res, next) => {
       return res.status(400).json({ message: 'Please provide a valid 6-digit Indian PIN code' });
     }
 
-    // 3. Purchase Limit (Max 5 units per order) & Inventory Availability Check
+   
     const MAX_PER_ORDER = 5;
     const productUpdates = [];
     for (const item of items) {
@@ -65,7 +65,7 @@ router.post('/', protect, async (req, res, next) => {
       productUpdates.push({ product, qty: item.qty });
     }
 
-    // 4. Calculate INR Prices
+    
     const itemsPrice = items.reduce((sum, item) => sum + Number(item.price) * Number(item.qty), 0);
     const shippingPrice = itemsPrice >= 500 ? 0 : 50; // Free shipping over ₹500
     const taxPrice = Math.round(itemsPrice * 0.18); // 18% GST in India
@@ -73,7 +73,7 @@ router.post('/', protect, async (req, res, next) => {
 
     const isCod = paymentMethod.toLowerCase().includes('cash on delivery') || paymentMethod.toLowerCase().includes('cod');
 
-    // 5. Create Order Document
+   
     const order = await Order.create({
       user: req.user._id,
       items: items.map((i) => ({
@@ -105,14 +105,14 @@ router.post('/', protect, async (req, res, next) => {
       stockDeducted: true,
     });
 
-    // 6. Deduct stock immediately upon order placement in database
+    
     for (const update of productUpdates) {
       await Product.findByIdAndUpdate(update.product._id, {
         $inc: { countInStock: -update.qty },
       });
     }
 
-    // Send real Order Confirmation Email (for COD immediately)
+   
     if (isCod) {
       sendOrderConfirmationEmail({ order, user: req.user }).catch((err) =>
         console.warn(`[Orders] Email notification error: ${err.message}`)
