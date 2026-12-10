@@ -11,9 +11,7 @@ const searchJudgeCache = new Map();
 
 const OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
 
-/**
- * Curated high-resolution Unsplash images mapped to product domains
- */
+
 const TSHIRT_IMAGES = [
   'https://images.unsplash.com/photo-1521572267360-ee0c2909d518?auto=format&fit=crop&w=800&q=80',
   'https://images.unsplash.com/photo-1503342217505-b0a15ec3261c?auto=format&fit=crop&w=800&q=80',
@@ -26,14 +24,14 @@ const TSHIRT_IMAGES = [
 ];
 
 const CATEGORY_IMAGE_MAP = [
-  // Prioritize specific apparel & t-shirts first to prevent shoes/footwear from intercepting
+  
   { match: /\b(t-?shirt|tee|polo|henley)\b/i, urls: TSHIRT_IMAGES },
   { match: /\b(shirt|button-down|oxford|formal shirt|casual shirt)\b/i, url: 'https://images.unsplash.com/photo-1596755094514-f87e34085b2c?auto=format&fit=crop&w=800&q=80' },
   { match: /\b(hoodie|sweatshirt|jacket|sweater|coat)\b/i, url: 'https://images.unsplash.com/photo-1556905055-8f358a7a47b2?auto=format&fit=crop&w=800&q=80' },
   { match: /\b(jeans|denim|trousers|pants)\b/i, url: 'https://images.unsplash.com/photo-1541099649105-f69ad21f3246?auto=format&fit=crop&w=800&q=80' },
   { match: /\b(dress|kurti|saree|ethnic)\b/i, url: 'https://images.unsplash.com/photo-1515372039744-b8f02a3ae446?auto=format&fit=crop&w=800&q=80' },
 
-  // Tech & Electronics
+ 
   { match: /keyboard|keycap/i, url: 'https://images.unsplash.com/photo-1587829741301-dc798b83add3?auto=format&fit=crop&w=800&q=80' },
   { match: /mouse|mousepad/i, url: 'https://images.unsplash.com/photo-1615663245857-ac93bb7c39e7?auto=format&fit=crop&w=800&q=80' },
   { match: /headphone|earbud|audio|headset|earphone/i, url: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=800&q=80' },
@@ -43,16 +41,16 @@ const CATEGORY_IMAGE_MAP = [
   { match: /camera|dslr|lens/i, url: 'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=800&q=80' },
   { match: /drone|quadcopter/i, url: 'https://images.unsplash.com/photo-1507582020474-9a35b7d455d9?auto=format&fit=crop&w=800&q=80' },
 
-  // Footwear strictly matched only when explicitly footwear
+  
   { match: /\b(shoe|sneaker|footwear|boot|sandal|loafer|brogue|clogs|slippers)\b/i, url: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=800&q=80' },
 
-  // Hats & Caps
+  
   { match: /\b(cap|hat|beanie|snapback|baseball cap|beret)\b/i, url: 'https://images.unsplash.com/photo-1588850561407-ed78c282e89b?auto=format&fit=crop&w=800&q=80' },
 
-  // Fans & Appliances
+  
   { match: /\b(ceiling fan|fan|exhaust fan|table fan|pedestal fan|cooler)\b/i, url: 'https://images.unsplash.com/photo-1585338107529-13afc5f02586?auto=format&fit=crop&w=800&q=80' },
 
-  // General Goods
+  
   { match: /bag|backpack|luggage|suitcase/i, url: 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?auto=format&fit=crop&w=800&q=80' },
   { match: /coffee|espresso|cafe/i, url: 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=800&q=80' },
   { match: /tea|green tea|chai/i, url: 'https://images.unsplash.com/photo-1576092768241-dec231879fc3?auto=format&fit=crop&w=800&q=80' },
@@ -74,9 +72,7 @@ const CATEGORY_IMAGE_MAP = [
 
 let tshirtIndex = 0;
 
-/**
- * Map product details to a verified high-resolution photo URL
- */
+
 export function getCuratedProductImage(title = '', category = '', tags = []) {
   const combined = `${title} ${category} ${tags.join(' ')}`.toLowerCase();
   for (const item of CATEGORY_IMAGE_MAP) {
@@ -92,9 +88,7 @@ export function getCuratedProductImage(title = '', category = '', tags = []) {
   return 'https://images.unsplash.com/photo-1472851294608-062f824d29cc?auto=format&fit=crop&w=800&q=80';
 }
 
-/**
- * Fetch authentic online product images directly from retail & manufacturer CDNs
- */
+
 const BLOCKED_IMAGE_HOSTS = [
   'lookaside.',
   'instagram.com',
@@ -219,7 +213,7 @@ export async function fetchRealOnlineProductImages(title = '', brand = '', categ
       for (const tok of queryTokens) {
         if (haystack.includes(tok)) tokenHits++;
       }
-      // Reject candidates whose Bing title is unrelated to the product
+      
       const minRequiredHits = queryTokens.length >= 3 ? 2 : 1;
       if (imgTitle && queryTokens.length >= 1 && tokenHits < minRequiredHits) continue;
 
@@ -250,9 +244,7 @@ export async function fetchRealOnlineProductImages(title = '', brand = '', categ
   return [];
 }
 
-/**
- * Execute raw OpenRouter Chat Completion API call with automatic resilient fallback
- */
+
 export async function callOpenRouter({
   messages,
   model = process.env.OPENROUTER_MODEL || 'openrouter/auto',
@@ -296,12 +288,12 @@ export async function callOpenRouter({
 
   let response = await sendRequest(model, true);
 
-  // Retry without response_format if the routed model rejects json_object
+  
   if (!response.ok && response_format && response.status === 400) {
     response = await sendRequest(model, false);
   }
 
-  // If primary model fails with 404 (BYOK constraint) or 400/429 and isn't openrouter/auto, try openrouter/auto
+  
   if (!response.ok && model !== 'openrouter/auto') {
     console.warn(`[OpenRouter] Model "${model}" returned status ${response.status}. Falling back to "openrouter/auto"...`);
     response = await sendRequest('openrouter/auto', false);
@@ -317,9 +309,7 @@ export async function callOpenRouter({
   return content;
 }
 
-/**
- * Parse JSON safely from an LLM completion response
- */
+
 export function parseJSONFromLLM(rawContent = '') {
   let jsonStr = String(rawContent || '').trim();
   if (jsonStr.startsWith('```json')) jsonStr = jsonStr.slice(7);
@@ -327,7 +317,7 @@ export function parseJSONFromLLM(rawContent = '') {
   if (jsonStr.endsWith('```')) jsonStr = jsonStr.slice(0, -3);
   jsonStr = jsonStr.trim();
 
-  // Strip raw control characters other than \n, \r, \t that break JSON.parse
+  
   jsonStr = jsonStr.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ' ');
 
   const firstArr = jsonStr.indexOf('[');
@@ -345,10 +335,7 @@ export function parseJSONFromLLM(rawContent = '') {
   return JSON.parse(sliceStr);
 }
 
-/**
- * Dynamic AI Semantic Search Judge & Disambiguator (with TTL cache)
- * Uses short 1-based numeric candidate indices so LLM responses are compact and reliable.
- */
+
 export async function judgeSearchCandidates(query, candidates = []) {
   const cleanQuery = String(query || '').trim();
   if (!cleanQuery || !isValidShoppingQuery(cleanQuery)) {
