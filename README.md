@@ -10,16 +10,15 @@ SmartCart is a streamlined, readable, full-stack MERN (MongoDB, Express, React, 
 
 ### 1. Prerequisites
 - **Node.js**: v18+ installed
-- **MongoDB**: Running locally on `mongodb://127.0.0.1:27017` or use MongoDB Atlas.
+- **MongoDB Atlas (Cloud):** Hosted cluster (`cluster0.fmrwjpd.mongodb.net/smartcart`) or local MongoDB fallback on `mongodb://127.0.0.1:27017/smartcart`.
 
 ### 2. Setup Environment Variables
-The `server/.env` file is already configured for your local MongoDB:
+Copy `server/.env.example` to `server/.env` and configure your MongoDB Atlas cloud URI:
 ```env
 PORT=5001
-MONGO_URI=mongodb://127.0.0.1:27017/smartcart
-JWT_SECRET=smartcart_secret_key_2026
+MONGO_URI=mongodb+srv://<username>:<password>@cluster0.fmrwjpd.mongodb.net/smartcart?retryWrites=true&w=majority
+JWT_SECRET=<your_jwt_secret>
 ```
-*(For MongoDB Atlas, replace `MONGO_URI` with your connection string: `mongodb+srv://<username>:<password>@cluster0.mongodb.net/smartcart?retryWrites=true&w=majority`)*
 
 ### 3. Seed Sample Data into MongoDB
 Populates sample products, demo user, and demo order:
