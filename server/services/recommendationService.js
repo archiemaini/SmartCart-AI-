@@ -383,7 +383,7 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
     (c) => !/toys/i.test(c)
   );
 
-  // 1. Dynamic AI analysis of cart items (zero hardcoded rules!)
+  
   const aiPlan = await analyzeCartWithAI(cartItems, storeCategories);
 
   const filterOutCartAndDisallowed = (list) =>
@@ -401,7 +401,7 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
       return true;
     });
 
-  // 2. Gather existing catalog candidates
+  
   let allProducts = await Product.find({
     category: { $in: Array.from(new Set([...cartCategories, ...aiPlan.compatibleCategories])) },
   })
@@ -410,7 +410,7 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
 
   let availableCatalog = filterOutCartAndDisallowed(allProducts);
 
-  // 3. Enrich up to 2 sparse complementary intents via Rainforest API (or OpenRouter fallback)
+  
   if (aiPlan.complementaryGroups.length > 0 && (process.env.RAINFOREST_API_KEY || process.env.OPENROUTER_API_KEY)) {
     const sparse = [];
     for (const g of aiPlan.complementaryGroups) {
@@ -442,7 +442,7 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
     }
   }
 
-  // 4. Score & shortlist up to 45 diverse candidates for final AI ranking
+  
   const cartVectors = await Promise.all(
     cartItems.map((i) =>
       i.embedding?.length === 64
@@ -477,7 +477,7 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
     { maxPerCategoryVariant: 5 }
   ).slice(0, 60);
 
-  // 5. Final dynamic AI curation & grouping
+  
   const aiRanked = await rankCandidatesWithAI(cartItems, shortlisted, aiPlan.complementaryGroups);
   const byId = new Map(shortlisted.map((p) => [String(p._id), p]));
 
@@ -515,7 +515,7 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
     }
   }
 
-  // 6. Group recommended products by category (prioritizing searched/cart categories)
+  
   const categoryBucketMap = new Map();
   const addToCategoryBucket = (prod) => {
     if (!prod || !prod._id) return;
@@ -538,7 +538,7 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
     ? cartCategories.slice(0, 5)
     : storedSearchCategories.slice(0, 5);
 
-  // Build embedding & token vectors for relevance sorting within each category
+  
   const cartSeedEmbeddings = await Promise.all(
     cartItems.map(async (ci) => ({
       category: ci.resolvedCategory,
@@ -564,7 +564,7 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
 
       let extra = filterOutCartAndDisallowed(rawExtra);
 
-      // Sort by semantic & keyword relevance to the cart/searched items in this category
+      
       const catSeeds = cartSeedEmbeddings.filter((s) => s.category === cat);
       const activeSeedsForCat = catSeeds.length > 0 ? catSeeds : cartSeedEmbeddings;
       extra = extra
@@ -585,7 +585,7 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
         .sort((a, b) => b.relScore - a.relScore)
         .map((x) => x.prod);
 
-      // If category still has < 10 relevant products in MongoDB, call Rainforest API with item-specific intent
+      
       if (extra.length < 10 && process.env.RAINFOREST_API_KEY) {
         const matchingGroup = aiPlan.complementaryGroups.find((g) => g.searchQuery);
         const catSeedQuery =
@@ -614,7 +614,7 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
     }
   }
 
-  // Strictly keep only target categories (never leak unrelated categories from shortlisted)
+  
   const orderedCategoryNames = allTargetCategories;
   const rawCategoryGroups = orderedCategoryNames
     .map((cat) => ({
@@ -623,7 +623,7 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
     }))
     .filter((cg) => cg.products.length > 0);
 
-  // Equalize product count across categories so no single category dominates
+  
   const multiItemGroups = rawCategoryGroups.filter((cg) => cg.products.length >= 4);
   const activeGroups = multiItemGroups.length >= 2 ? multiItemGroups : rawCategoryGroups;
   const equalCount =
@@ -636,7 +636,6 @@ export async function getPersonalizedRecommendations(userId, guestCartItems = nu
     products: cg.products.slice(0, equalCount),
   }));
 
-  // Round-robin interleave topPicks across all equalized categories
   const balancedTopPicks = [];
   const seenTopIds = new Set();
   for (let round = 0; round < equalCount && balancedTopPicks.length < 16; round++) {
